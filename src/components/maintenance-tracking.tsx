@@ -15,9 +15,22 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Calendar } from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { format } from 'date-fns'
-import { CalendarIcon, Plus, Edit, Trash2, Search, Filter, Wrench, Clock, DollarSign, AlertTriangle, CheckCircle, XCircle, ClockIcon } from 'lucide-react'
+import { CalendarIcon, Plus, Edit, Trash2, Search, Filter, Wrench, Clock, DollarSign, AlertTriangle, CheckCircle, XCircle, ClockIcon, Paperclip } from 'lucide-react'
 import { formatCurrency } from '@/lib/currency'
 import { useLanguage } from '@/contexts/language-context'
+
+function getMaintenanceAttachmentLink(attachment: any, index: number): { href: string; label: string } | null {
+  const href = typeof attachment === 'string'
+    ? attachment
+    : attachment?.url || attachment?.fileUrl || attachment?.path || attachment?.href
+  if (typeof href !== 'string') return null
+  const safe = href.startsWith('/api/maintenance/') || /^https?:\/\//i.test(href) || /^data:(application\/pdf|image\/(png|jpeg|gif|webp));base64,/i.test(href)
+  if (!safe) return null
+  const label = typeof attachment === 'object'
+    ? attachment.name || attachment.fileName || attachment.filename || attachment.title || `Attachment ${index + 1}`
+    : `Attachment ${index + 1}`
+  return { href, label: String(label) }
+}
 
 interface MaintenanceRecord {
   id: string
@@ -1424,6 +1437,25 @@ export default function MaintenanceTracking() {
                       <div>
                         <h4 className="font-medium mb-2"><LocalizedText>Notes</LocalizedText></h4>
                         <p className="text-sm text-muted-foreground">{selectedRecord.notes}</p>
+                      </div>
+                    )}
+
+                    {Array.isArray(selectedRecord.attachments) && selectedRecord.attachments.length > 0 && (
+                      <div>
+                        <h4 className="font-medium mb-2 flex items-center gap-2"><Paperclip className="h-4 w-4" /><LocalizedText>Attachments</LocalizedText></h4>
+                        <div className="space-y-2">
+                          {selectedRecord.attachments.map((attachment, index) => {
+                            const file = getMaintenanceAttachmentLink(attachment, index)
+                            if (!file) return null
+                            return (
+                              <a key={index} href={file.href} target="_blank" rel="noopener noreferrer"
+                                className="flex items-center gap-2 text-sm text-primary hover:underline break-all">
+                                <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                                {file.label}
+                              </a>
+                            )
+                          })}
+                        </div>
                       </div>
                     )}
 
