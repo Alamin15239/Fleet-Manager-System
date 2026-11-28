@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { requireAuth } from '@/lib/auth'
 import { requireRolePermission } from '@/lib/permission-middleware'
 import { getOrganizationObject, isOrganizationObjectKey } from '@/lib/object-storage'
 
@@ -14,6 +15,7 @@ function safeFileName(value: string | null | undefined) {
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const authenticatedUser = await requireAuth(request)
     const { id } = await params
     const document = await db.vehicleDocument.findUnique({
       where: { id },
@@ -36,6 +38,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // owner before returning any private file bytes.
     const resource = document.trailerId ? 'trailers' : 'trucks'
     const user = await requireRolePermission(request, resource, 'read')
+    if (user.id !== authenticatedUser.id) throw new Error('Invalid authenticated user context')
     const pointer = Buffer.from(document.fileData).toString('utf8')
     let bytes: Buffer
     let contentType = document.mimeType && allowedMimeTypes.has(document.mimeType)
