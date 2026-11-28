@@ -83,3 +83,6 @@ sync-config.json
 .env.migration.local
 .prisma-composer/
 .alchemy/
+
+# OpenNext Cloudflare build output
+.open-next/
