@@ -68,6 +68,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const pointer = 's3://' + stored.key
     const updated = await db.$executeRaw`UPDATE "tire_lifecycle_events" SET "evidenceUrl" = ${pointer} WHERE "id" = ${id} AND "tireId" = ${event.tireId}`
     if (updated !== 1) {
+      await deleteOrganizationObject(stored.key).catch(() => undefined)
+      uploadedKey = undefined
       return NextResponse.json({ error: 'Tire event changed before evidence could be attached' }, { status: 409 })
     }
     uploadedKey = undefined
