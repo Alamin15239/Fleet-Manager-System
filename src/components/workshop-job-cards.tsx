@@ -19,6 +19,7 @@ import { createJobCardPdfBlob, downloadJobCardPdf } from '@/lib/job-card-pdf'
 import { usePermissions } from '@/contexts/permissions-context'
 import { PdfPreviewDialog } from '@/components/pdf-preview-dialog'
 import { FileUpload } from '@/components/file-upload'
+import { restorePrivateJobCardStoragePointers } from '@/lib/job-card-share-storage'
 
 type VehicleType = 'truck' | 'trailer'
 type LineItem = { type: string; description: string; quantity: number; remarks: string; inventoryItemId?: string | null; unitCost?: number | null; sourceId?: string; sourceType?: string }
@@ -130,8 +131,8 @@ export default function WorkshopJobCards() {
       serviceType: card.serviceType || '', reportedIssue: card.reportedIssue || '', technicianName: card.technicianName || '',
       driverName: card.driverName || '', status: card.status || 'OPEN', priority: card.priority || 'NORMAL', nextServiceOdometer: card.nextServiceOdometer?.toString() || '',
       nextServiceDate: card.nextServiceDate ? new Date(card.nextServiceDate).toISOString().slice(0, 10) : '', partsCost: card.partsCost?.toString() || '', laborCost: card.laborCost?.toString() || '', notes: card.notes || '',
-      items: Array.isArray(card.items) ? card.items : [], checklist: card.checklist || {},
-      technicianSignature: card.technicianSignature || '', supervisorSignature: card.supervisorSignature || '', driverSignature: card.driverSignature || ''
+      items: Array.isArray(card.items) ? restorePrivateJobCardStoragePointers(card.items, card.id) : [], checklist: restorePrivateJobCardStoragePointers(card.checklist || {}, card.id),
+      technicianSignature: restorePrivateJobCardStoragePointers(card.technicianSignature || '', card.id), supervisorSignature: restorePrivateJobCardStoragePointers(card.supervisorSignature || '', card.id), driverSignature: restorePrivateJobCardStoragePointers(card.driverSignature || '', card.id)
     })
     setOpen(true)
   }
