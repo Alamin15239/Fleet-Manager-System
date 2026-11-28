@@ -4,13 +4,14 @@ import { requireAuth } from '@/lib/auth'
 import { requireRolePermission } from '@/lib/permission-middleware'
 import { getOrganizationObject, isOrganizationObjectKey } from '@/lib/object-storage'
 import { deleteVehicleDocumentWithCleanup } from '@/lib/storage-cleanup'
+import { vehicleDocumentOwnerExists } from '@/lib/vehicle-document-access'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireAuth(request)
     const { id } = await params
-    const owner = await db.vehicleDocument.findUnique({ where: { id }, select: { truckId: true, trailerId: true, driverId: true } })
-    if (!owner) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+    const owner = await db.vehicleDocument.findUnique({ where: { id }, select: { truckId: true, trailerId: true, driverId: true, vehicleId: true } })
+    if (!owner || !await vehicleDocumentOwnerExists(db, owner)) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
     await requireRolePermission(request, owner.trailerId ? 'trailers' : 'trucks', 'read')
     const document = await db.vehicleDocument.findUnique({ where: { id }, select: { fileName: true, mimeType: true, fileData: true } })
     if (!document) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
@@ -39,8 +40,8 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   try {
     const user = await requireAuth(request)
     const { id } = await params
-    const owner = await db.vehicleDocument.findUnique({ where: { id }, select: { truckId: true, trailerId: true, driverId: true, fileData: true } })
-    if (!owner) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+    const owner = await db.vehicleDocument.findUnique({ where: { id }, select: { truckId: true, trailerId: true, driverId: true, vehicleId: true, fileData: true } })
+    if (!owner || !await vehicleDocumentOwnerExists(db, owner)) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
     await requireRolePermission(request, owner.trailerId ? 'trailers' : 'trucks', 'delete')
     const pointer = owner.fileData ? Buffer.from(owner.fileData).toString('utf8') : ''
     const key = pointer.startsWith('s3://') ? pointer.slice(5) : null

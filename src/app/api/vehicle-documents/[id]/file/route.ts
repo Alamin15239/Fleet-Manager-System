@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/auth'
 import { requireRolePermission } from '@/lib/permission-middleware'
 import { getOrganizationObject, isOrganizationObjectKey } from '@/lib/object-storage'
+import { vehicleDocumentOwnerExists } from '@/lib/vehicle-document-access'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -24,6 +25,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         truckId: true,
         trailerId: true,
         driverId: true,
+        vehicleId: true,
         fileName: true,
         mimeType: true,
         fileData: true,
@@ -34,8 +36,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: 'Vehicle document not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
     }
 
-    // Match the existing vehicle-document register permissions and check the
-    // owner before returning any private file bytes.
+    // Check the live parent record inside the caller's tenant before returning bytes.
+    if (!await vehicleDocumentOwnerExists(db, document)) {
+      return NextResponse.json({ error: 'Vehicle document not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    }
+
+    // Match the existing vehicle-document register permissions.
     const resource = document.trailerId ? 'trailers' : 'trucks'
     const user = await requireRolePermission(request, resource, 'read')
     if (user.id !== authenticatedUser.id) throw new Error('Invalid authenticated user context')
