@@ -58,7 +58,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       bytes = Buffer.from(document.fileData)
     }
 
-    return new NextResponse(bytes, {
+    // Copy into a fresh ArrayBuffer so the Web Response BodyInit type is unambiguous.
+    const responseBody = new Uint8Array(bytes.byteLength)
+    responseBody.set(bytes)
+
+    return new NextResponse(responseBody.buffer, {
       headers: {
         'Content-Type': contentType,
         'Content-Length': String(bytes.byteLength),
