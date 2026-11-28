@@ -161,7 +161,18 @@ export default function WorkshopJobCards() {
     const response = await apiGet(`/api/job-cards/${encodeURIComponent(card.id)}/share-link`)
     const data = await response.json()
     if (!response.ok || !data.shareUrl) throw new Error(data.error || 'Unable to create a job-card share link')
-    return renderJobCardDocument(card, company, data.shareUrl, window.location.origin)
+    // Load the token-scoped public representation so migrated signatures and
+    // attachments use URLs that the PDF iframe can fetch without bearer headers.
+    const shareUrl = new URL(data.shareUrl, window.location.origin)
+    const token = shareUrl.searchParams.get('token') || ''
+    const organizationSlug = shareUrl.searchParams.get('org') || ''
+    const publicResponse = await fetch(
+      `/api/public/job-cards/${encodeURIComponent(card.id)}?${new URLSearchParams({ token, org: organizationSlug })}`,
+      { cache: 'no-store' },
+    )
+    const publicData = await publicResponse.json()
+    if (!publicResponse.ok || !publicData.jobCard) throw new Error(publicData.error || 'Unable to load the job-card document')
+    return renderJobCardDocument(publicData.jobCard, publicData.company || company, data.shareUrl, window.location.origin)
   }
   const viewCardPdf = async (card: JobCard) => {
     setPdfPreviewTitle(`${card.jobNumber} · Job Card`)
