@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
-import { apiGet, apiPost } from '@/lib/api'
+import { apiFetch, apiGet, apiPost } from '@/lib/api'
 import { toast } from '@/lib/localized-toast'
 
 type Tire = {
@@ -52,6 +52,7 @@ export default function TireLifecycleDashboard() {
   const [inspectionDueAt, setInspectionDueAt] = useState('')
   const [damageLocation, setDamageLocation] = useState('')
   const [evidenceUrl, setEvidenceUrl] = useState('')
+  const [evidenceFile, setEvidenceFile] = useState<File | null>(null)
   const [notes, setNotes] = useState('')
 
   const selectedTire = useMemo(() => tires.find(t => t.id === tireId), [tires, tireId])
@@ -154,8 +155,17 @@ export default function TireLifecycleDashboard() {
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Could not save tire event')
+      let evidenceUploadError = ''
+      if (evidenceFile && eventType === 'DAMAGE' && data.eventId) {
+        const form = new FormData()
+        form.append('file', evidenceFile)
+        const uploadResponse = await apiFetch('/api/tires/events/' + encodeURIComponent(data.eventId) + '/evidence', { method: 'POST', body: form })
+        const uploadData = await uploadResponse.json()
+        if (!uploadResponse.ok) evidenceUploadError = uploadData.error || 'Evidence upload failed'
+      }
       toast.success(`${eventLabels[eventType]} saved. ${data.jobCardId ? 'Linked to the open job card.' : ''}`)
-      setPosition(''); setOdometerKm(''); setDamageType(''); setRepairable('unknown'); setReason(''); setCost(''); setTreadDepthMm(''); setPressurePsi(''); setCondition(''); setInspectionDueAt(''); setDamageLocation(''); setEvidenceUrl(''); setNotes('')
+      if (evidenceUploadError) toast.error('Operation saved, but evidence was not attached: ' + evidenceUploadError)
+      setPosition(''); setOdometerKm(''); setDamageType(''); setRepairable('unknown'); setReason(''); setCost(''); setTreadDepthMm(''); setPressurePsi(''); setCondition(''); setInspectionDueAt(''); setDamageLocation(''); setEvidenceUrl(''); setEvidenceFile(null); setNotes('')
       await load(tireSearch)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to save tire event')
@@ -266,7 +276,10 @@ export default function TireLifecycleDashboard() {
               <div className="space-y-2"><Label>Next inspection due</Label><Input type="date" value={inspectionDueAt} onChange={e => setInspectionDueAt(e.target.value)} /></div>
             </>}
             {eventType === 'DAMAGE' && <div className="space-y-2"><Label>Damage location</Label><Input value={damageLocation} onChange={e => setDamageLocation(e.target.value)} placeholder="Road, depot, workshop or GPS reference" /></div>}
-            {eventType === 'DAMAGE' && <div className="space-y-2"><Label>Evidence URL (optional)</Label><Input type="url" value={evidenceUrl} onChange={e => setEvidenceUrl(e.target.value)} placeholder="https://… photo or report link" /></div>}
+            {eventType === 'DAMAGE' && <>
+              <div className="space-y-2"><Label>Upload evidence (optional, PDF or image up to 10 MB)</Label><Input type="file" accept="application/pdf,image/jpeg,image/png,image/gif,image/webp" onChange={e => setEvidenceFile(e.target.files?.[0] || null)} /></div>
+              <div className="space-y-2"><Label>Evidence URL (optional)</Label><Input type="url" value={evidenceUrl} onChange={e => setEvidenceUrl(e.target.value)} placeholder="https://… external photo or report link" /></div>
+            </>}
             <div className="space-y-2 md:col-span-2 xl:col-span-3">
               <Label>Notes</Label><Textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} placeholder="Additional details, inspection notes or damage location" />
             </div>
