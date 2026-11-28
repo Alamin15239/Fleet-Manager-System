@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireRolePermission } from '@/lib/permission-middleware'
-import { getOrganizationObject } from '@/lib/object-storage'
+import { deleteOrganizationObject, getOrganizationObject, putOrganizationObject } from '@/lib/object-storage'
 import { isTireEvidenceObjectKey } from '@/lib/tire-evidence-storage'
 
 export const runtime = 'nodejs'
@@ -16,6 +16,77 @@ function hasValidSignature(bytes: Buffer, contentType: string) {
   if (contentType === 'image/gif') return ['GIF87a', 'GIF89a'].includes(bytes.subarray(0, 6).toString('ascii'))
   if (contentType === 'image/webp') return bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
   return false
+}
+
+
+const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024
+
+function evidenceFileType(file: File) {
+  return allowedTypes.has(file.type)
+}
+
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  let uploadedKey: string | undefined
+  try {
+    const user = await requireRolePermission(request, 'tire-management', 'update')
+    const { id } = await params
+    const event = await db.tireLifecycleEvent.findUnique({
+      where: { id },
+      select: { id: true, tireId: true, evidenceUrl: true },
+    })
+    if (!event) return NextResponse.json({ error: 'Tire event not found' }, { status: 404 })
+
+    const form = await request.formData()
+    const submitted = form.get('file')
+    if (!(submitted instanceof File) || submitted.size <= 0) {
+      return NextResponse.json({ error: 'Choose an evidence file' }, { status: 400 })
+    }
+    if (submitted.size > MAX_EVIDENCE_BYTES) {
+      return NextResponse.json({ error: 'Evidence files must be 10 MB or smaller' }, { status: 413 })
+    }
+    if (!evidenceFileType(submitted)) {
+      return NextResponse.json({ error: 'Upload a PDF, JPG, PNG, GIF or WEBP file' }, { status: 415 })
+    }
+
+    const bytes = Buffer.from(await submitted.arrayBuffer())
+    if (!hasValidSignature(bytes, submitted.type)) {
+      return NextResponse.json({ error: 'The evidence content does not match its declared file type' }, { status: 415 })
+    }
+    const stored = await putOrganizationObject({
+      organizationId: user.organizationId || user.organizationSlug || 'primary',
+      module: 'tire-evidence',
+      entityId: event.tireId,
+      fileName: submitted.name.replace(/[\\u0000-\\u001f\\u007f]/g, '').slice(0, 180) || 'tire-evidence',
+      contentType: submitted.type,
+      body: bytes,
+    })
+    uploadedKey = stored.key
+    if (!isTireEvidenceObjectKey(stored.key, user.organizationId || user.organizationSlug || 'primary', event.tireId)) {
+      throw new Error('Generated tire evidence storage key failed validation')
+    }
+
+    const pointer = 's3://' + stored.key
+    const updated = await db.$executeRaw`UPDATE "tire_lifecycle_events" SET "evidenceUrl" = ${pointer} WHERE "id" = ${id} AND "tireId" = ${event.tireId}`
+    if (updated !== 1) {
+      return NextResponse.json({ error: 'Tire event changed before evidence could be attached' }, { status: 409 })
+    }
+    uploadedKey = undefined
+
+    const oldPointer = event.evidenceUrl || ''
+    if (oldPointer.startsWith('s3://')) {
+      const oldKey = oldPointer.slice(5)
+      const organizationId = user.organizationId || user.organizationSlug || 'primary'
+      if (isTireEvidenceObjectKey(oldKey, organizationId, event.tireId)) {
+        await deleteOrganizationObject(oldKey).catch(error => console.error('Old tire evidence cleanup failed:', error))
+      }
+    }
+    return NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } })
+  } catch (error) {
+    if (uploadedKey) await deleteOrganizationObject(uploadedKey).catch(cleanupError => console.error('Failed to clean up tire evidence:', cleanupError))
+    const message = error instanceof Error ? error.message : ''
+    const status = ['No token provided', 'Invalid token', 'User not found or inactive'].includes(message) ? 401 : message === 'Insufficient permissions' ? 403 : 500
+    return NextResponse.json({ error: status === 500 ? 'Could not attach tire evidence' : 'Access denied' }, { status, headers: { 'Cache-Control': 'no-store' } })
+  }
 }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
