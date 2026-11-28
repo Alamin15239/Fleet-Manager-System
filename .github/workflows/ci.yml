@@ -47,7 +47,8 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --no-audit --no-fund
-      - run: npm run build
+      - name: Build Next.js app for Cloudflare Workers
+        run: npm run cloudflare:build
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test
           JWT_SECRET: test-secret-key-for-ci-pipeline
