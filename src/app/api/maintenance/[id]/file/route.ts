@@ -6,13 +6,15 @@ import { collectMaintenanceStorageKeys, isMaintenanceAttachmentKey } from '@/lib
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-const allowedTypes = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp'])
+const allowedTypes = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
 function hasValidSignature(bytes: Buffer, contentType: string) {
   if (contentType === 'application/pdf') return bytes.subarray(0, 5).toString('ascii') === '%PDF-'
   if (contentType === 'image/jpeg') return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
   if (contentType === 'image/png') return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
   if (contentType === 'image/gif') return ['GIF87a', 'GIF89a'].includes(bytes.subarray(0, 6).toString('ascii'))
   if (contentType === 'image/webp') return bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
+  if (contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || contentType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') return bytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+  if (contentType === 'application/msword' || contentType === 'application/vnd.ms-excel') return bytes.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))
   return false
 }
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -33,7 +35,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     body.set(object.body)
     return new NextResponse(body.buffer, { headers: {
       'Content-Type': object.contentType, 'Content-Length': String(body.byteLength),
-      'Content-Disposition': 'inline; filename="maintenance-attachment"',
+      'Content-Disposition': object.contentType.startsWith('image/') || object.contentType === 'application/pdf' ? 'inline; filename="maintenance-attachment"' : 'attachment; filename="maintenance-attachment"',
       'Cache-Control': 'private, no-store, max-age=0', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     } })
   } catch (error) {
