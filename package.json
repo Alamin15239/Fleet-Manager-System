@@ -27,7 +27,7 @@
     "auto-deploy": "node auto-deploy.js",
     "dev:sync": "concurrently \"npm run dev\" \"npm run auto-deploy\"",
     "cloudflare:build": "opennextjs-cloudflare build",
-    "cloudflare:preview": "opennextjs-cloudflare preview"
+    "cloudflare:preview": "npm run cloudflare:build && opennextjs-cloudflare preview"
   },
   "overrides": {
     "react": "^19.0.0",
