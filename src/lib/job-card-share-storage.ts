@@ -1,11 +1,9 @@
-import { isOrganizationObjectKey } from '@/lib/object-storage'
-
 function safeSegment(value: string) {
   return value.normalize('NFKC').trim().replace(/[^a-zA-Z0-9._-]/g, '-').replace(/-+/g, '-').slice(0, 100)
 }
 
 export function isJobCardShareObjectKey(key: string, organizationId: string, jobCardId: string): boolean {
-  if (!isOrganizationObjectKey(key, organizationId)) return false
+  if (!key.startsWith('organizations/' + safeSegment(organizationId) + '/')) return false
   const segments = key.split('/')
   return segments.length === 5 &&
     ['job-card-attachments', 'job-card-signatures'].includes(segments[2]) &&
