@@ -210,12 +210,28 @@ export async function migrateOrganizationStorage(client: any, organizationId: st
     if (!(error instanceof Error && /does not exist|relation .* not found/i.test(error.message))) fail('tireLifecycleEvent.evidenceUrl', '*', error)
   }
 
+  const countRemaining = async (query: Promise<unknown>) => {
+    const rows = await query as Array<{ count: bigint | number | string }>
+    return Number(rows[0]?.count || 0)
+  }
+  const optionalCount = async (query: Promise<unknown>) => {
+    try { return await countRemaining(query) }
+    catch (error) {
+      if (error instanceof Error && /does not exist|relation .* not found/i.test(error.message)) return 0
+      throw error
+    }
+  }
   result.remaining = {
-    profileImages: Number(((await client.$queryRaw`SELECT COUNT(*) AS count FROM "users" WHERE "profileImage" LIKE ${'data:image%'}`) as Array<{ count: bigint }>)[0]?.count || 0),
-    truckImages: Number(((await client.$queryRaw`SELECT COUNT(*) AS count FROM "trucks" WHERE "image" LIKE ${'data:image%'}`) as Array<{ count: bigint }>)[0]?.count || 0),
-    vehicleDocuments: Number(((await client.$queryRaw`SELECT COUNT(*) AS count FROM "vehicle_documents" WHERE "fileData" IS NOT NULL AND left(encode("fileData", 'escape'), 5) <> 's3://'`) as Array<{ count: bigint }>)[0]?.count || 0),
-    documentFiles: Number(((await client.$queryRaw`SELECT COUNT(*) AS count FROM "documents" WHERE "fileUrl" LIKE ${'data:%'}`) as Array<{ count: bigint }>)[0]?.count || 0),
-    tireEvidence: Number(((await client.$queryRaw`SELECT COUNT(*) AS count FROM "tire_lifecycle_events" WHERE "evidenceUrl" LIKE ${'data:%'}`).catch(() => [{ count: 0 }]) as Array<{ count: bigint | number }>)[0]?.count || 0),
+    profileImages: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "users" WHERE "profileImage" LIKE ${'data:image%'}`),
+    truckImages: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "trucks" WHERE "image" LIKE ${'data:image%'}`),
+    vehicleDocuments: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "vehicle_documents" WHERE "fileData" IS NOT NULL AND left(encode("fileData", 'escape'), 5) <> 's3://'`),
+    documentFiles: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "documents" WHERE "fileUrl" LIKE ${'data:%'}`),
+    jobCardItems: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "workshop_job_cards" WHERE "items"::text LIKE ${'%data:%'}`),
+    jobCardChecklist: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "workshop_job_cards" WHERE "checklist"::text LIKE ${'%data:%'}`),
+    jobCardSignatures: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "workshop_job_cards" WHERE "technicianSignature" LIKE ${'data:%'} OR "supervisorSignature" LIKE ${'data:%'} OR "driverSignature" LIKE ${'data:%'}`),
+    maintenanceAttachments: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "maintenance_records" WHERE "attachments"::text LIKE ${'%data:%'}`),
+    trailerMaintenanceAttachments: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "trailer_maintenance_records" WHERE "attachments"::text LIKE ${'%data:%'}`),
+    tireEvidence: await optionalCount(client.$queryRaw`SELECT COUNT(*) AS count FROM "tire_lifecycle_events" WHERE "evidenceUrl" LIKE ${'data:%'}`),
   }
   return result
 }
