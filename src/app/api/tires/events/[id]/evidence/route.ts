@@ -30,10 +30,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const user = await requireRolePermission(request, 'tire-management', 'update')
     const { id } = await params
-    const event = await db.tireLifecycleEvent.findUnique({
-      where: { id },
-      select: { id: true, tireId: true, evidenceUrl: true },
-    })
+    const eventRows = await db.$queryRaw<Array<{ id: string; tireId: string; evidenceUrl: string | null }>>`SELECT "id", "tireId", "evidenceUrl" FROM "tire_lifecycle_events" WHERE "id" = ${id} LIMIT 1`
+    const event = eventRows[0]
     if (!event) return NextResponse.json({ error: 'Tire event not found' }, { status: 404 })
 
     const form = await request.formData()
@@ -56,7 +54,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       organizationId: user.organizationId || user.organizationSlug || 'primary',
       module: 'tire-evidence',
       entityId: event.tireId,
-      fileName: submitted.name.replace(/[\\u0000-\\u001f\\u007f]/g, '').slice(0, 180) || 'tire-evidence',
+      fileName: submitted.name.replace(/[\x00-\x1f\x7f]/g, '').slice(0, 180) || 'tire-evidence',
       contentType: submitted.type,
       body: bytes,
     })
@@ -95,10 +93,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const user = await requireRolePermission(request, 'tire-management', 'read')
     const { id } = await params
-    const event = await db.tireLifecycleEvent.findUnique({
-      where: { id },
-      select: { id: true, tireId: true, evidenceUrl: true },
-    })
+    const eventRows = await db.$queryRaw<Array<{ id: string; tireId: string; evidenceUrl: string | null }>>`SELECT "id", "tireId", "evidenceUrl" FROM "tire_lifecycle_events" WHERE "id" = ${id} LIMIT 1`
+    const event = eventRows[0]
     if (!event?.evidenceUrl?.startsWith('s3://')) {
       return NextResponse.json({ error: 'Tire evidence not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
     }
