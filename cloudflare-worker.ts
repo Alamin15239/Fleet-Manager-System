@@ -1,6 +1,7 @@
 // OpenNext generates this module during `opennextjs-cloudflare build`.
 // @ts-ignore generated build artifact
 import openNextWorker from "./.open-next/worker.js";
+import { getCloudflareCronRoute, isCloudflareCronEnabled } from "./src/lib/cloudflare-cron";
 
 type PreviewEnv = {
   CRON_SECRET?: string;
@@ -20,23 +21,17 @@ const handler = openNextWorker as unknown as {
   fetch(request: Request, env: PreviewEnv, ctx: WorkerContext): Promise<Response>;
 };
 
-const CRON_PATHS: Record<string, string> = {
-  "0 3 * * *": "/api/cron/onedrive-import-watch",
-  "0 4 * * *": "/api/cron/notifications",
-  "15 4 * * *": "/api/cron/storage-cleanup",
-};
-
 async function dispatchCron(
   controller: ScheduledController,
   env: PreviewEnv,
   ctx: WorkerContext,
 ) {
-  if (env.ENABLE_CRON_JOBS !== "true") {
+  if (!isCloudflareCronEnabled(env.ENABLE_CRON_JOBS)) {
     console.info("Preview cron dispatch skipped; ENABLE_CRON_JOBS is not true.");
     return;
   }
 
-  const path = CRON_PATHS[controller.cron];
+  const path = getCloudflareCronRoute(controller.cron);
   if (!path) {
     console.warn("No cron route is configured for schedule:", controller.cron);
     return;
