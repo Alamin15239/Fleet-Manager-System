@@ -10,6 +10,14 @@ export const dynamic = 'force-dynamic'
 
 const allowedMimeTypes = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
 
+function hasValidDocumentSignature(bytes: Buffer, contentType: string) {
+  if (contentType === 'application/pdf') return bytes.subarray(0, 5).toString('ascii') === '%PDF-'
+  if (contentType === 'image/jpeg') return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+  if (contentType === 'image/png') return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  if (contentType === 'image/webp') return bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
+  return false
+}
+
 function safeFileName(value: string | null | undefined) {
   return (value || 'vehicle-document').replace(/[\\r\\n"\\\\/]/g, '_').slice(0, 180)
 }
@@ -62,6 +70,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       contentType = allowedMimeTypes.has(object.contentType) ? object.contentType : 'application/octet-stream'
     } else {
       bytes = Buffer.from(document.fileData)
+    }
+
+    if (!allowedMimeTypes.has(contentType) || !hasValidDocumentSignature(bytes, contentType)) {
+      return NextResponse.json({ error: 'Vehicle document is invalid or unsupported' }, { status: 415, headers: { 'Cache-Control': 'no-store' } })
     }
 
     // Copy into a fresh ArrayBuffer so the Web Response BodyInit type is unambiguous.
