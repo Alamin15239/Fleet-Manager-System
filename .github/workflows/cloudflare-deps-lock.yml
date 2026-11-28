@@ -1,0 +1,47 @@
+name: Prepare Cloudflare preview dependencies
+
+on:
+  push:
+    branches: [cloudflare-preview]
+    paths:
+      - ".github/workflows/cloudflare-deps-lock.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cloudflare-preview-dependencies
+  cancel-in-progress: false
+
+jobs:
+  install-and-lock:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout preview branch
+        uses: actions/checkout@v4
+        with:
+          ref: cloudflare-preview
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Upgrade to OpenNext-supported Next.js patch and install adapter
+        run: |
+          npm install --no-audit --no-fund --save-exact next@15.5.29 eslint-config-next@15.5.29 @opennextjs/cloudflare@1.20.19
+          npm install --no-audit --no-fund --save-dev --save-exact wrangler@latest
+
+      - name: Commit dependency manifest and lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if git diff --cached --quiet; then
+            echo "Dependencies and lockfile are already current."
+            exit 0
+          fi
+          git commit -m "build: add Cloudflare OpenNext dependencies"
+          git push origin cloudflare-preview
