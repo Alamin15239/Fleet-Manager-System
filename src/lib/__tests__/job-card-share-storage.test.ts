@@ -2,6 +2,7 @@ import {
   collectJobCardStorageKeys,
   exposeJobCardStoragePointers,
   exposePrivateJobCardStoragePointers,
+  restorePrivateJobCardStoragePointers,
   isJobCardShareObjectKey,
 } from '@/lib/job-card-share-storage'
 
@@ -38,5 +39,10 @@ describe('job-card shared storage', () => {
     expect(result.signature).toContain('/api/job-cards/card-1/file?')
     expect(result.signature).not.toContain('token=')
     expect(result.items[0].attachment).toContain(encodeURIComponent(attachment))
+  })
+
+  it('restores private file URLs to canonical S3 pointers before saving', () => {
+    const exposed = exposePrivateJobCardStoragePointers({ signature: 's3://' + signature }, 'card-1')
+    expect(restorePrivateJobCardStoragePointers(exposed, 'card-1').signature).toBe('s3://' + signature)
   })
 })
