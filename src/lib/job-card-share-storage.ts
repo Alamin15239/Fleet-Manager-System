@@ -37,3 +37,21 @@ export function exposePrivateJobCardStoragePointers<T>(value: T, jobCardId: stri
   }
   return visit(value) as T
 }
+
+export function restorePrivateJobCardStoragePointers<T>(value: T, jobCardId: string): T {
+  const expectedPath = `/api/job-cards/${encodeURIComponent(jobCardId)}/file`
+  const visit = (current: unknown): unknown => {
+    if (typeof current === 'string' && current.startsWith(expectedPath + '?')) {
+      try {
+        const key = new URL(current, 'https://fleet-manager.invalid').searchParams.get('key')
+        return key ? `s3://${key}` : current
+      } catch {
+        return current
+      }
+    }
+    if (Array.isArray(current)) return current.map(visit)
+    if (current && typeof current === 'object') return Object.fromEntries(Object.entries(current as Record<string, unknown>).map(([key, item]) => [key, visit(item)]))
+    return current
+  }
+  return visit(value) as T
+}
