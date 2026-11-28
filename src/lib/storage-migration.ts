@@ -43,6 +43,14 @@ function extensionFor(contentType: string, fallback = 'bin') {
   return extensions[contentType] || fallback.split('.').pop()?.replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'bin'
 }
 
+function hasValidVehicleDocumentSignature(body: Buffer, contentType: string) {
+  if (contentType === 'application/pdf') return body.subarray(0, 5).toString('ascii') === '%PDF-'
+  if (contentType === 'image/jpeg') return body.length >= 3 && body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff
+  if (contentType === 'image/png') return body.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  if (contentType === 'image/webp') return body.length >= 12 && body.toString('ascii', 0, 4) === 'RIFF' && body.toString('ascii', 8, 12) === 'WEBP'
+  return false
+}
+
 async function storeAndVerify(input: { organizationId: string; module: string; entityId: string; fileName: string; contentType: string; body: Buffer }) {
   const stored = await putOrganizationObject(input)
   try {
@@ -129,8 +137,11 @@ export async function migrateOrganizationStorage(client: any, organizationId: st
     result.scanned++
     try {
       if (oldBytes.byteLength > MAX_FILE_BYTES) throw new Error('Vehicle document exceeds the 25 MB migration limit')
+      if (!row.mimeType || !hasValidVehicleDocumentSignature(oldBytes, row.mimeType)) {
+        throw new Error('Vehicle document has an unsupported MIME type or invalid file signature; original bytes were preserved')
+      }
       if (!execute) { result.planned++; continue }
-      const key = await storeAndVerify({ organizationId, module: 'vehicle-documents', entityId: row.id, fileName: row.fileName || `vehicle-document.${extensionFor(row.mimeType || '')}`, contentType: row.mimeType || 'application/octet-stream', body: oldBytes })
+      const key = await storeAndVerify({ organizationId, module: 'vehicle-documents', entityId: row.id, fileName: row.fileName || `vehicle-document.${extensionFor(row.mimeType)}`, contentType: row.mimeType, body: oldBytes })
       const updated = await client.$executeRaw`UPDATE "vehicle_documents" SET "fileData" = ${Buffer.from(`s3://${key}`)} WHERE "id" = ${row.id} AND "fileData" = ${oldBytes}`
       if (!updated) await deleteOrganizationObject(key).catch(() => undefined); else result.migrated++
     } catch (error) { fail('vehicleDocument.fileData', row.id, error) }
