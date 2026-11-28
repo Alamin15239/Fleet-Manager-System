@@ -25,7 +25,9 @@
     "docker:down": "docker-compose down",
     "test:email": "tsx test-email-config.ts",
     "auto-deploy": "node auto-deploy.js",
-    "dev:sync": "concurrently \"npm run dev\" \"npm run auto-deploy\""
+    "dev:sync": "concurrently \"npm run dev\" \"npm run auto-deploy\"",
+    "cloudflare:build": "opennextjs-cloudflare build",
+    "cloudflare:preview": "opennextjs-cloudflare preview"
   },
   "overrides": {
     "react": "^19.0.0",
