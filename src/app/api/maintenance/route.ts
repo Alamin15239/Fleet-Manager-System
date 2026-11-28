@@ -4,6 +4,7 @@ import { requireRolePermission } from '@/lib/permission-middleware'
 import { syncOneDriveWorkbookAfterChange } from '@/lib/onedrive-excel-sync'
 import { reconcileOilChangeInventory } from '@/lib/job-card-inventory'
 import { ensureMaintenanceJobCardColumns, syncMaintenanceRecordJobCard } from '@/lib/tire-lifecycle'
+import { exposeMaintenanceStoragePointers } from '@/lib/maintenance-attachment-storage'
 
 export async function GET(request: NextRequest) {
   try {
@@ -61,9 +62,14 @@ export async function GET(request: NextRequest) {
       }))
     ].sort((a, b) => new Date(b.datePerformed).getTime() - new Date(a.datePerformed).getTime())
 
+    const exposedRecords = allRecords.map((record: any) => ({
+      ...record,
+      attachments: exposeMaintenanceStoragePointers(record.attachments, record.id, Boolean(record.trailer)),
+    }))
+
     return NextResponse.json({
       success: true,
-      records: allRecords,
+      records: exposedRecords,
       pagination: { page: 1, limit: 100, total: allRecords.length, pages: 1 },
       summary: {
         totalCost: allRecords.reduce((sum, r) => sum + (r.totalCost || 0), 0),
