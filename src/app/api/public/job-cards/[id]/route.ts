@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, findOrganizationBySlug, withOrganization } from '@/lib/db'
 import { verifyJobCardShareToken } from '@/lib/job-card-share'
+import { exposeJobCardStoragePointers } from '@/lib/job-card-share-storage'
 
 export const dynamic = 'force-dynamic'
 
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     ])
 
     if (!jobCard) return NextResponse.json({ error: 'Job card not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
-    return NextResponse.json({ jobCard, company }, { headers: { 'Cache-Control': 'no-store' } })
+    return NextResponse.json({ jobCard: exposeJobCardStoragePointers(jobCard, id, organizationSlug, token), company }, { headers: { 'Cache-Control': 'no-store' } })
     })
   } catch (error) {
     if (error instanceof Error && error.message === 'Organization was not found or is not ready') {
