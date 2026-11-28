@@ -5,6 +5,7 @@ import { cleanJobCardPayload } from '@/lib/job-card-validation'
 import { syncOneDriveWorkbookAfterChange } from '@/lib/onedrive-excel-sync'
 import { reconcileJobCardInventory } from '@/lib/job-card-inventory'
 import { ensureMaintenanceJobCardColumns } from '@/lib/tire-lifecycle'
+import { exposePrivateJobCardStoragePointers } from '@/lib/job-card-share-storage'
 
 export async function GET(request: NextRequest) {
   try {
@@ -34,12 +35,13 @@ export async function GET(request: NextRequest) {
     // standalone Job Cards. Hide only those legacy, unclassified oil-only
     // records from Job Card views; retain the underlying oil history and all
     // explicitly manual/workbook Job Cards.
-    const jobCards = savedJobCards.filter((card: any) => {
+    const visibleCards = savedJobCards.filter((card: any) => {
       const legacyUnknownSource = String(card.creationSource || 'UNKNOWN').toUpperCase() === 'UNKNOWN'
       const oilOnlyService = /oil[\s_-]*change/i.test(String(card.serviceType || ''))
       const hasNoJobCardLines = !Array.isArray(card.items) || card.items.length === 0
       return !(legacyUnknownSource && oilOnlyService && hasNoJobCardLines)
     })
+    const jobCards = trackingView ? visibleCards : visibleCards.map((card: any) => exposePrivateJobCardStoragePointers(card, card.id))
     let activitySummary = {
       oil: { total: 0 }, tires: { total: 0 }, spareParts: { total: 0 }, total: 0
     }
