@@ -80,6 +80,9 @@ export async function GET(request: NextRequest) {
       const expectedOrganizationId = user.organizationId || user.organizationSlug || 'primary'
       if (!isOrganizationObjectKey(key, expectedOrganizationId)) return NextResponse.json({ error: 'Profile image is unavailable' }, { status: 404 })
       const object = await getOrganizationObject(key)
+      if (!IMAGE_TYPES.has(object.contentType) || !validImage(object.body, object.contentType)) {
+        return NextResponse.json({ error: 'Profile image is invalid or unsupported' }, { status: 415, headers: { 'Cache-Control': 'no-store' } })
+      }
       return new NextResponse(object.body, { headers: {
         'Content-Type': object.contentType, 'Content-Length': String(object.contentLength),
         'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
@@ -88,6 +91,7 @@ export async function GET(request: NextRequest) {
     const match = value.match(/^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/=]+)$/)
     if (!match) return NextResponse.json({ error: 'Profile image is unavailable' }, { status: 404 })
     const bytes = Buffer.from(match[2], 'base64')
+    if (!validImage(bytes, match[1])) return NextResponse.json({ error: 'Profile image is invalid or unsupported' }, { status: 415, headers: { 'Cache-Control': 'no-store' } })
     return new NextResponse(bytes, { headers: {
       'Content-Type': match[1], 'Content-Length': String(bytes.byteLength),
       'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
