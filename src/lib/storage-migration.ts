@@ -146,9 +146,9 @@ export async function migrateOrganizationStorage(client: any, organizationId: st
       if (!parsed) { result.skipped++; continue }
       result.scanned++
       if (!execute) { result.planned++; continue }
-      const module = row.type === 'truck' ? 'truck-documents' : row.type === 'purchase-invoice' ? 'purchase-invoice-documents' : 'maintenance-documents'
+      const storageModule = row.type === 'truck' ? 'truck-documents' : row.type === 'purchase-invoice' ? 'purchase-invoice-documents' : 'maintenance-documents'
       const fileName = row.title || `document.${extensionFor(parsed.contentType)}`
-      const key = await storeAndVerify({ organizationId, module, entityId, fileName, contentType: parsed.contentType, body: parsed.body })
+      const key = await storeAndVerify({ organizationId, module: storageModule, entityId, fileName, contentType: parsed.contentType, body: parsed.body })
       const updated = await client.$executeRaw`UPDATE "documents" SET "fileUrl" = ${`s3://${key}`}, "editorState" = ${JSON.stringify({ ...metadata, storage: { organizationId, module, entityId, fileName, contentType: parsed.contentType, size: parsed.body.byteLength } })}::jsonb, "updatedAt" = NOW() WHERE "id" = ${row.id} AND "fileUrl" = ${row.fileUrl}`
       if (!updated) await deleteOrganizationObject(key).catch(() => undefined); else result.migrated++
     } catch (error) { fail('document.fileUrl', row.id, error) }
