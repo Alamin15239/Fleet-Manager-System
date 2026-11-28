@@ -77,6 +77,12 @@ export async function renderJobCardDocument(card: any, company: Company | null, 
     try { qrDataUrl = await QRCode.toDataURL(qrValue, { width: 180, margin: 1, errorCorrectionLevel: 'M' }) }
     catch { throw new Error('Unable to generate the job card QR code') }
 
+    const signatureMarkup = (value: unknown, label: string) => {
+      const text = String(value ?? '')
+      const imageSource = /^data:image\//i.test(text) || /^\/api\/(?:public\/)?job-cards\/[^/]+\/file\?/.test(text)
+      return imageSource ? '<img class="signature-image" src="' + esc(text) + '" alt="' + esc(label) + ' signature">' : esc(text)
+    }
+
     const field = (label: string, arabic: string, value: unknown) => {
       const text = String(value ?? '').trim()
       return '<div class="field"><div class="field-label"><span>' + esc(label) + '</span><span dir="rtl">' + esc(arabic) + '</span></div><div class="field-value">' + (text ? esc(text) : '<span class="empty-value">—</span>') + '</div></div>'
@@ -175,7 +181,7 @@ export async function renderJobCardDocument(card: any, company: Company | null, 
       '.completion-note{display:flex;justify-content:space-between;gap:8px;border:1px solid #dbe4df;background:#f4f8f5;padding:6px 8px;color:#456052;font-size:8px;font-weight:600}',
       '.signatures-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}',
       '.signature-box{min-height:45px;border:1px solid #dbe4df;padding:5px 7px}',
-      '.signature-value{min-height:17px;border-bottom:1px dotted #8c9b92;color:#2c4939;font-size:8px;font-style:italic;overflow-wrap:anywhere}',
+      '.signature-value{min-height:17px;border-bottom:1px dotted #8c9b92;color:#2c4939;font-size:8px;font-style:italic;overflow-wrap:anywhere}.signature-image{display:block;max-width:100%;height:34px;object-fit:contain;object-position:left bottom}',
       '.signature-label{display:flex;justify-content:space-between;gap:5px;margin-top:4px;color:#687a70;font-size:6.7px;font-weight:700}',
       '.doc-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;border-top:1px solid #dbe4df;padding-top:6px}',
       '.scan-block{display:flex;align-items:center;gap:7px}',
@@ -214,9 +220,9 @@ export async function renderJobCardDocument(card: any, company: Company | null, 
       '<div class="service-strip"><div class="service-cell"><span class="service-label">Next service odometer · العداد القادم</span><strong class="service-value">', esc(printNumber(card.nextServiceOdometer) || '—'), '</strong></div><div class="service-cell"><span class="service-label">Next service date · تاريخ الصيانة القادمة</span><strong class="service-value">', printDateText(card.nextServiceDate), '</strong></div></div></section>',
       '<div class="completion-note"><span>', completionEnglish, '</span><span dir="rtl">', completionArabic, '</span></div>',
       '<section class="signatures-grid">',
-      '<div class="signature-box"><div class="signature-value">', esc(card.technicianSignature || ''), '</div><div class="signature-label"><span>Technician signature</span><span dir="rtl">توقيع الفني</span></div></div>',
-      '<div class="signature-box"><div class="signature-value">', esc(card.supervisorSignature || ''), '</div><div class="signature-label"><span>Supervisor signature</span><span dir="rtl">توقيع المشرف</span></div></div>',
-      '<div class="signature-box"><div class="signature-value">', esc(card.driverSignature || ''), '</div><div class="signature-label"><span>Driver / customer</span><span dir="rtl">توقيع السائق</span></div></div>',
+      '<div class="signature-box"><div class="signature-value">', signatureMarkup(card.technicianSignature, 'Technician'), '</div><div class="signature-label"><span>Technician signature</span><span dir="rtl">توقيع الفني</span></div></div>',
+      '<div class="signature-box"><div class="signature-value">', signatureMarkup(card.supervisorSignature, 'Supervisor'), '</div><div class="signature-label"><span>Supervisor signature</span><span dir="rtl">توقيع المشرف</span></div></div>',
+      '<div class="signature-box"><div class="signature-value">', signatureMarkup(card.driverSignature, 'Driver'), '</div><div class="signature-label"><span>Driver / customer</span><span dir="rtl">توقيع السائق</span></div></div>',
       '</section>',
       '<footer class="doc-footer"><div class="scan-block"><img src="', qrDataUrl, '" alt="Job card verification QR code"><div class="scan-copy"><strong>Job card verification</strong><span>Scan to identify this job card</span><span dir="rtl">امسح للتعرف على بطاقة العمل</span></div></div><div class="form-ref"><span>Saadfreeh Transport Est.</span><span>Workshop Job Card System</span><strong>JC-01 · REV 6</strong></div></footer>',
       '</article></main></body></html>'
