@@ -942,7 +942,8 @@ export async function POST(request: NextRequest) {
       updatedExisting: result.updatedExisting,
       blockedTires: 0,
       reviewRequiredTires: 0,
-      unlinkedSourceRows: 0
+      unlinkedSourceRows: 0,
+      sourceArchive
     }, { status: 201 })
   } catch (error) {
     console.error('Bulk tire usage import failed:', error)
