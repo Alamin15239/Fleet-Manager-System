@@ -711,7 +711,7 @@ export default function PurchaseInvoicesPage() {
       const fileName = `vehicle-purchase-invoice-report-${new Date().toISOString().slice(0, 10)}.pdf`
       await downloadPurchaseInvoicePdf(reportDocumentHtml, fileName, {
         orientation: 'portrait', pageWidthPx: 794, pageHeightPx: 1123,
-      }, blob => persistGeneratedReport({ module: 'purchase-invoice-report-downloads', fileName, blob }))
+      }, async blob => { await persistGeneratedReport({ module: 'purchase-invoice-report-downloads', fileName, blob }) })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to download the purchase invoice report')
     } finally {
