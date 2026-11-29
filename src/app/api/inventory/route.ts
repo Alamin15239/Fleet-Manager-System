@@ -291,33 +291,32 @@ export async function PATCH(request: NextRequest) {
       if (Number(balance[0]?.qty || 0) + 0.000001 < quantity)
         throw new Error('Insufficient stock for the corrected issue')
 
-      if (old.jobCardId && old.sourceType !== 'OIL_CHANGE') {
-        const card = await tx.workshopJobCard.findUnique({ where: { id: old.jobCardId } })
-        if (!card) throw new Error('Linked Workshop Job Card was not found')
-        const cardVehicleMatches = vehicleType === 'truck' ? card.truckId === vehicleId : card.trailerId === vehicleId
-        if (!cardVehicleMatches) throw new Error('This issue is linked to a Job Card for another vehicle. Reverse it and create a new issue for the correct vehicle.')
-        const lines = Array.isArray(card.items) ? [...card.items as any[]] : []
-        const matches = lines.map((line, index) => ({ line, index }))
-          .filter(({ line }) => old.sourceId
-            ? line?.sourceId === old.sourceId
-            : line?.type === 'PART' && line?.inventoryItemId === old.itemId)
-        if (matches.length !== 1)
-          throw new Error('The linked Job Card has multiple or missing lines for this issue. Edit the part line in the Job Card instead.')
-        const { index } = matches[0]
-        const oldLineCost = Number(lines[index].quantity || 0) * Number(lines[index].unitCost || 0)
-        const nextLineCost = quantity * Number(unitCost ?? lines[index].unitCost ?? 0)
-        lines[index] = {
-          ...lines[index], inventoryItemId: itemId, description: item[0].name, quantity, unitCost,
-          sourceId: old.sourceId || transactionId, sourceType: old.sourceType || 'SPARE_PARTS'
+      let resolvedJobCardId: string | null = old.jobCardId ? String(old.jobCardId) : null
+      if (old.sourceType !== 'OIL_CHANGE') {
+        let card = resolvedJobCardId ? await tx.workshopJobCard.findUnique({ where: { id: resolvedJobCardId } }) : null
+        if (card) {
+          const cardVehicleMatches = vehicleType === 'truck' ? card.truckId === vehicleId : card.trailerId === vehicleId
+          if (!cardVehicleMatches) throw new Error('This issue is linked to a Job Card for another vehicle. Reverse it and create a new issue for the correct vehicle.')
+        } else if (!resolvedJobCardId) {
+          // Prefer an exact same-vehicle, same-day historical register card before
+          // falling back to the current open-card workflow. Never guess across dates.
+          const vehicleColumn = vehicleType === 'truck' ? 'truckId' : 'trailerId'
+          const exactDateCards = await tx.$queryRawUnsafe<any[]>(`SELECT "id" FROM "workshop_job_cards" WHERE "${vehicleColumn}"=$1 AND "serviceDate"::date=$2::date ORDER BY CASE WHEN "status"='COMPLETED' THEN 0 ELSE 1 END, "createdAt" DESC LIMIT 2`, vehicleId, transactionDate)
+          if (exactDateCards.length > 1) throw new Error('Multiple same-day Job Cards exist for this vehicle. Select the correct Job Card before editing this issue.')
+          resolvedJobCardId = exactDateCards[0]?.id || await getOrCreateOpenJobCard(tx, { vehicleType: vehicleType as 'truck' | 'trailer', vehicleId }, { eventAt: transactionDate, userId: user.id, serviceType: 'SPARE PARTS', reportedIssue: body.notes || ('Spare part issued: ' + item[0].name), creationSource: 'SPARE_PARTS' })
+          card = await tx.workshopJobCard.findUnique({ where: { id: resolvedJobCardId } })
         }
-        await tx.workshopJobCard.update({
-          where: { id: card.id },
-          data: {
-            items: lines,
-            partsCost: Math.max(0, Number(card.partsCost || 0) - oldLineCost + nextLineCost),
-            totalCost: Math.max(0, Number(card.totalCost || 0) - oldLineCost + nextLineCost)
-          }
-        })
+        if (!card) throw new Error('Linked Workshop Job Card was not found')
+        const lines = Array.isArray(card.items) ? [...card.items as any[]] : []
+        const matches = lines.map((line, index) => ({ line, index })).filter(({ line }) => old.sourceId ? line?.sourceId === old.sourceId : line?.type === 'PART' && line?.inventoryItemId === old.itemId)
+        if (matches.length > 1) throw new Error('The linked Job Card has multiple lines for this issue. Edit the part line in the Job Card instead.')
+        const oldLine = matches[0]?.line
+        const oldLineCost = oldLine ? Number(oldLine.quantity || 0) * Number(oldLine.unitCost || 0) : 0
+        const nextUnitCost = unitCost ?? Number(oldLine?.unitCost ?? old.unitCost ?? 0)
+        const nextLineCost = quantity * nextUnitCost
+        const nextLine = { ...(oldLine || {}), type: 'PART', inventoryItemId: itemId, description: item[0].name, quantity, unitCost: nextUnitCost, remarks: body.notes ? String(body.notes).trim() : (body.reference ? String(body.reference).trim() : 'Issued from Spare Parts'), sourceId: old.sourceId || transactionId, sourceType: old.sourceType || 'SPARE_PARTS' }
+        const nextLines = matches.length ? lines.map((line, index) => index === matches[0].index ? nextLine : line) : [...lines, nextLine]
+        await tx.workshopJobCard.update({ where: { id: card.id }, data: { items: nextLines, partsCost: Math.max(0, Number(card.partsCost || 0) - oldLineCost + nextLineCost), totalCost: Math.max(0, Number(card.totalCost || 0) - oldLineCost + nextLineCost) } })
       }
 
       if (old.sourceType === 'OIL_CHANGE') {
@@ -336,12 +335,12 @@ export async function PATCH(request: NextRequest) {
       const updated = await tx.$queryRawUnsafe<any[]>(`
         UPDATE "inventory_transactions"
         SET "itemId"=$2,"quantity"=$3,"transactionDate"=$4,"reference"=$5,
-            "vehicleType"=$6,"vehicleId"=$7,"unitCost"=$8,"notes"=$9
+            "vehicleType"=$6,"vehicleId"=$7,"unitCost"=$8,"notes"=$9,"jobCardId"=$10
         WHERE "id"=$1 RETURNING *`,
         transactionId, itemId, quantity, transactionDate,
         body.reference ? String(body.reference).trim() : null,
         vehicleType, vehicleId, unitCost,
-        body.notes ? String(body.notes).trim() : null)
+        body.notes ? String(body.notes).trim() : null, resolvedJobCardId)
       return updated[0]
     }, { timeout: 30000, maxWait: 10000 })
     return NextResponse.json({ transaction: result, updatedBy: user.id })
