@@ -4,6 +4,7 @@ import { Readable } from 'node:stream'
 import { createHash, randomUUID } from 'node:crypto'
 import { db } from '@/lib/db'
 import { requireRolePermission } from '@/lib/permission-middleware'
+import { archiveImportFile } from '@/lib/import-file-storage'
 import { ensureTireLifecycleTables } from '@/lib/tire-lifecycle'
 import { syncOneDriveWorkbookAfterChange } from '@/lib/onedrive-excel-sync'
 
@@ -604,6 +605,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'There are no valid tire usage entries to import or reconcile.' }, { status: 400 })
     }
 
+    const sourceArchive = await archiveImportFile({
+      organizationId: user.organizationId || user.organizationSlug || 'primary',
+      userId: user.id,
+      module: 'tire-usage-imports',
+      fileName: file.name,
+      contentType: file.type,
+      body: bytes,
+    })
     const result = await db.$transaction(async tx => {
       await ensureTireLifecycleTables(tx)
       const importCodes = analysis.units.map(unit => unit.importCode)
@@ -919,7 +928,7 @@ export async function POST(request: NextRequest) {
     if (result.alreadyImported) {
       return NextResponse.json({
         message: 'All source worksheet rows and OUT QTY slots were already imported. No duplicate tire or history rows were created. Reconciled ' + result.reconciledVehicles + ' vehicle references.' ,
-        tires: 0, historyEntries: 0, reconciledVehicles: result.reconciledVehicles, alreadyImported: true
+        tires: 0, historyEntries: 0, reconciledVehicles: result.reconciledVehicles, alreadyImported: true, sourceArchive
       }, { status: 200 })
     }
     await syncOneDriveWorkbookAfterChange()
