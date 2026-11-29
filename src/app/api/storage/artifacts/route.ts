@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin, requireAuth } from '@/lib/auth'
 import { requireRolePermission } from '@/lib/permission-middleware'
+import { db } from '@/lib/db'
+import { isOrganizationObjectKey } from '@/lib/object-storage'
 import { archiveImportFile, IMPORT_STORAGE_MODULES } from '@/lib/import-file-storage'
 
 export const runtime = 'nodejs'
@@ -26,6 +28,53 @@ function hasValidSignature(bytes: Buffer, contentType: string) {
     return bytes.length > 0 && !bytes.includes(0)
   }
   return false
+}
+
+
+export async function GET(request: NextRequest) {
+  try {
+    const administrator = await requireAdmin(request)
+    if (!administrator.isPrimaryOrganization) return NextResponse.json({ error: 'Primary organization administrator access required' }, { status: 403 })
+    const organizationId = administrator.organizationId || administrator.organizationSlug || 'primary'
+    const documents = await db.document.findMany({
+      where: { type: { in: ['import', 'report'] } },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      select: { id: true, title: true, type: true, fileUrl: true, editorState: true, createdAt: true },
+    })
+    const artifacts = documents
+      .filter(document => (document.editorState as any)?.storage?.organizationId === organizationId)
+      .map(document => {
+        const metadata = (document.editorState as any)?.storage
+        const key = document.fileUrl?.startsWith('s3://') ? document.fileUrl.slice(5) : ''
+        const storageModule = typeof metadata?.module === 'string' ? metadata.module : ''
+        const entityId = typeof metadata?.entityId === 'string' ? metadata.entityId : ''
+        const allowed = Object.prototype.hasOwnProperty.call(IMPORT_STORAGE_MODULES, storageModule)
+        const validPointer = Boolean(
+          allowed && entityId && key.split('/').length === 5 &&
+          isOrganizationObjectKey(key, organizationId) &&
+          key.startsWith(`organizations/${organizationId}/${storageModule}/${entityId}/`)
+        )
+        return {
+          id: document.id,
+          title: metadata?.fileName || document.title,
+          type: document.type,
+          module: storageModule,
+          category: metadata?.category || '',
+          size: Number(metadata?.size || 0),
+          createdAt: document.createdAt,
+          validPointer,
+          url: validPointer ? '/api/upload/' + document.id : null,
+          inlineUrl: validPointer ? '/api/upload/' + document.id + '?inline=1' : null,
+        }
+      })
+    return NextResponse.json({ artifacts }, { headers: { 'Cache-Control': 'no-store' } })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    const status = ['No token provided', 'Invalid token', 'User not found or inactive'].includes(message) ? 401
+      : message === 'Insufficient permissions' ? 403 : 500
+    return NextResponse.json({ error: status === 500 ? 'Could not list stored artifacts' : 'Access denied' }, { status, headers: { 'Cache-Control': 'no-store' } })
+  }
 }
 
 export async function POST(request: NextRequest) {
