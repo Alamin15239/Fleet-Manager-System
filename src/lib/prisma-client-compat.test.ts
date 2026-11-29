@@ -55,7 +55,7 @@ describe('rawResultColumns', () => {
       .toEqual({ id: 'pg/text@1' })
   })
 
-  it('rejects projections whose output names cannot be inferred safely', () => {
+  it('supports scalar SELECT statements without a FROM clause', () => {\n    expect(rawResultColumns('SELECT current_database() AS database_name, pg_database_size(current_database())::bigint AS size_bytes'))\n      .toEqual({ database_name: 'pg/text@1', size_bytes: 'pg/text@1' })\n    expect(rawResultColumns('SELECT 1 AS value;'))\n      .toEqual({ value: 'pg/text@1' })\n  })\n\n  it('rejects projections whose output names cannot be inferred safely', () => {
     expect(() => rawResultColumns('SELECT * FROM "organizations"')).toThrow('Cannot infer a result column name')
   })
 })
