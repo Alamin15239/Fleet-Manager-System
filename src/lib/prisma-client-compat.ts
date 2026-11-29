@@ -9,6 +9,7 @@
  * declaration.
  */
 import { and, not, or } from '@prisma/orm-postgres/orm-client'
+import { rawResultColumns, toUnsafeSqlTemplate } from './prisma-raw-template'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -496,10 +497,14 @@ function rawTag(client: OrmClient, strings: TemplateStringsArray, values: unknow
  */
 import { rawResultColumns, toUnsafeSqlTemplate } from './prisma-raw-template'
 
-function rawUnsafe(sql: string, values: unknown[]) {
+function rawUnsafe(sql: string, values: unknown[], returnsRows = true) {
   const template = toUnsafeSqlTemplate(sql, values)
-  return (client: OrmClient) =>
-    client.raw.sql(template.strings, ...template.values).returnsRow(rawResultColumns(sql)).build()
+  return (client: OrmClient) => {
+    const statement = client.raw.sql(template.strings, ...template.values)
+    return returnsRows
+      ? statement.returnsRow(rawResultColumns(sql)).build()
+      : statement.affectedCount().build()
+  }
 }
 
 /**
@@ -536,7 +541,7 @@ export function makeCompatClient(client: OrmClient): any {
       }
       if (prop === '$executeRawUnsafe') {
         return async (sql: string, ...values: unknown[]) =>
-          normalizeCount(await client.execute(rawUnsafe(sql, values)(client)))
+          normalizeCount(await client.execute(rawUnsafe(sql, values, false)(client)))
       }
       if (prop === '$connect') return () => Promise.resolve()
       if (prop === '$disconnect') return () => (typeof client.$disconnect === 'function' ? client.$disconnect() : Promise.resolve())
