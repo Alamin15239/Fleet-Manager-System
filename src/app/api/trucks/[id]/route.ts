@@ -122,15 +122,27 @@ export async function PUT(
 
     // Convert embedded images to private object pointers before updating the row.
     let imageValue: string | null | undefined = body.image
+    const organizationId = user.organizationId || user.organizationSlug || 'primary'
     if (typeof body.image === 'string' && body.image.startsWith('data:')) {
       const storedImage = await putOrganizationImageDataUri({
-        organizationId: user.organizationId || user.organizationSlug || 'primary',
+        organizationId,
         module: 'truck-images',
         entityId: id,
         dataUri: body.image,
       })
       uploadedImageKey = storedImage.key
       imageValue = storedImage.pointer
+    } else if (typeof body.image === 'string' && body.image.startsWith('s3://')) {
+      // A client may not attach an arbitrary object pointer to another truck.
+      if (body.image !== existingTruck.image || !isOrganizationObjectKey(body.image.slice(5), organizationId)) {
+        return NextResponse.json({ error: 'Truck images must be uploaded through the shared storage service' }, { status: 400 })
+      }
+      imageValue = existingTruck.image
+    } else if (body.image === `/api/trucks/${id}/image`) {
+      // Preserve the database pointer when the edit form submits its display URL.
+      imageValue = existingTruck.image
+    } else if (body.image === '') {
+      imageValue = null
     }
 
     // Update truck
@@ -173,11 +185,10 @@ export async function PUT(
       }
     })
 
-    const committedImageKey = uploadedImageKey
     uploadedImageKey = undefined
-    if (committedImageKey && existingTruck.image?.startsWith('s3://')) {
+    if (existingTruck.image?.startsWith('s3://') && existingTruck.image !== updatedTruck.image) {
       const oldKey = existingTruck.image.slice(5)
-      if (isOrganizationObjectKey(oldKey, user.organizationId || user.organizationSlug || 'primary')) {
+      if (isOrganizationObjectKey(oldKey, organizationId)) {
         await deleteOrganizationObject(oldKey).catch(error => console.error('Previous truck image cleanup failed:', error))
       }
     }
