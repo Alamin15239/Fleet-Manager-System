@@ -1,6 +1,7 @@
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3'
@@ -137,6 +138,27 @@ export function isOrganizationObjectKey(value: string | null | undefined, organi
   } catch {
     return false
   }
+}
+
+
+export async function listOrganizationObjectKeys(organizationId: string) {
+  const config = getStorageConfig()
+  const prefix = 'organizations/' + safeSegment(organizationId) + '/'
+  const keys: string[] = []
+  let continuationToken: string | undefined
+  do {
+    const response = await getClient().send(new ListObjectsV2Command({
+      Bucket: config.bucket,
+      Prefix: prefix,
+      MaxKeys: 1000,
+      ContinuationToken: continuationToken,
+    }))
+    for (const object of response.Contents || []) {
+      if (object.Key) keys.push(object.Key)
+    }
+    continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined
+  } while (continuationToken)
+  return keys
 }
 
 export function profileImageDisplayUrl(value: string | null | undefined) {
