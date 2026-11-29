@@ -809,6 +809,14 @@ export default function ReportsPage() {
         loading={pdfPreviewLoading}
         error={pdfPreviewError}
         downloadName={`maintenance-report-${new Date().toISOString().slice(0, 10)}.pdf`}
+        onDownload={async () => {
+          if (!pdfPreviewUrl) throw new Error('No maintenance report is ready')
+          const response = await fetch(pdfPreviewUrl)
+          if (!response.ok) throw new Error('Could not read the maintenance report preview')
+          const blob = await response.blob()
+          const fileName = `maintenance-report-${new Date().toISOString().slice(0, 10)}.pdf`
+          await persistGeneratedReport({ module: 'maintenance-report-downloads', fileName, blob })
+        }}
       />
     </div>
   )
