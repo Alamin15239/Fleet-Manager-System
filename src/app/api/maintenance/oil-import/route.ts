@@ -3,6 +3,7 @@ import { createHash } from 'crypto'
 import * as XLSX from 'xlsx'
 import { db } from '@/lib/db'
 import { requireRolePermission } from '@/lib/permission-middleware'
+import { archiveImportFile } from '@/lib/import-file-storage'
 import { syncOneDriveWorkbookAfterChange } from '@/lib/onedrive-excel-sync'
 
 export const runtime = 'nodejs'
@@ -76,7 +77,8 @@ export async function POST(req: NextRequest) {
     if (!file.size || file.size > MAX_BYTES) return NextResponse.json({ error: 'File must be smaller than 10 MB' }, { status: 400 })
     if (!['preview','import'].includes(mode)) return NextResponse.json({ error: 'Invalid mode' }, { status: 400 })
 
-    const parsed = parseFile(Buffer.from(await file.arrayBuffer()))
+    const fileBytes = Buffer.from(await file.arrayBuffer())
+    const parsed = parseFile(fileBytes)
     const valid = parsed.filter(r => r.date)
     const plates = [...new Set(valid.map(r => r.plateKey).filter(p => p && p !== 'MISSING'))]
     const activeTrucks = plates.length ? await db.truck.findMany({ where: { isDeleted: false, status: 'ACTIVE' }, select: { id: true, licensePlate: true } }) : []
@@ -136,6 +138,14 @@ export async function POST(req: NextRequest) {
       rows: rows.slice(0,50).map(r => ({ rowNumber: r.rowNumber, date: r.date, plate: r.plate, matchStatus: r.matchStatus, oilText: r.oilText }))
     })
 
+    const sourceArchive = await archiveImportFile({
+      organizationId: user.organizationId || user.organizationSlug || 'primary',
+      userId: user.id,
+      module: 'oil-change-imports',
+      fileName: file.name,
+      contentType: file.type,
+      body: fileBytes,
+    })
     const result = await db.$transaction(async tx => {
       // 1) Remove rows that were previously imported from this same workbook
       // but are no longer present in the uploaded file (scoped to plates that
@@ -198,7 +208,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ imported: result.inserted.count, replaced: updateRows.length, removed: result.removed,
       duplicates: 0,
       invalid: parsed.length - valid.length, unmatched: rows.filter(r => ['Unmatched','Ambiguous'].includes(r.matchStatus)).length,
-      missing: rows.filter(r => r.matchStatus === 'Missing').length })
+      missing: rows.filter(r => r.matchStatus === 'Missing').length, sourceArchive })
   } catch (error) {
     console.error('Oil import error:', error)
     const msg = error instanceof Error ? error.message : 'Unable to import file'
