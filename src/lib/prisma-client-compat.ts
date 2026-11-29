@@ -495,7 +495,7 @@ function rawTag(client: OrmClient, strings: TemplateStringsArray, values: unknow
  * Placeholders inside quoted strings, identifiers, comments and dollar-quoted
  * bodies are ignored. Values remain bound parameters, never SQL text.
  */
-import { rawResultColumns, toUnsafeSqlTemplate } from './prisma-raw-template'
+
 
 function rawUnsafe(sql: string, values: unknown[], returnsRows = true) {
   const template = toUnsafeSqlTemplate(sql, values)
