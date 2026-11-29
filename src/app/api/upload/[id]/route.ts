@@ -85,13 +85,13 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     const user = await requireAuth(request)
     const { id } = await params
     const document = await db.document.findUnique({ where: { id }, select: { type: true, fileUrl: true, editorState: true } })
-    const isImport = document?.type === 'import'
-    if (!document || (!isImport && !['truck', 'maintenance', 'purchase-invoice'].includes(document.type)) || !document.fileUrl?.startsWith('s3://')) {
+    const isStoredArtifact = document?.type === 'import' || document?.type === 'report'
+    if (!document || (!isStoredArtifact && !['truck', 'maintenance', 'purchase-invoice'].includes(document.type)) || !document.fileUrl?.startsWith('s3://')) {
       return NextResponse.json({ error: 'File not found or is not stored in object storage' }, { status: 404 })
     }
 
     const storageMeta = (document.editorState as any)?.storage
-    const resource = isImport
+    const resource = isStoredArtifact
       ? importResource(storageMeta?.module)
       : document.type === 'truck' ? 'trucks' : document.type === 'purchase-invoice' ? 'purchase-invoices' : 'maintenance'
     if (!resource) return NextResponse.json({ error: 'File not found' }, { status: 404 })
@@ -99,15 +99,15 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 
     const key = document.fileUrl.slice(5)
     const expectedOrganizationId = user.organizationId || user.organizationSlug || 'primary'
-    const validPointer = isImport
-      ? validImportPointer(key, expectedOrganizationId, storageMeta)
+    const validPointer = isStoredArtifact
+      ? validStoredArtifactPointer(key, expectedOrganizationId, storageMeta)
       : isOrganizationObjectKey(key, expectedOrganizationId) &&
         storageMeta?.organizationId === expectedOrganizationId &&
         storageMeta?.entityId != null &&
         storageMeta?.module === (document.type === 'truck' ? 'truck-documents' : document.type === 'purchase-invoice' ? 'purchase-invoice-documents' : 'maintenance-documents')
     if (!validPointer) return NextResponse.json({ error: 'File not found' }, { status: 404 })
 
-    const parentExists = isImport
+    const parentExists = isStoredArtifact
       ? true
       : document.type === 'purchase-invoice'
         ? Boolean(await db.purchaseInvoice.findUnique({ where: { id: String(storageMeta.entityId) }, select: { id: true } }))
