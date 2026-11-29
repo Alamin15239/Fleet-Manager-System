@@ -12,7 +12,7 @@ function importResource(module: unknown) {
   return IMPORT_STORAGE_MODULES[module as keyof typeof IMPORT_STORAGE_MODULES] || null
 }
 
-function validImportPointer(key: string, organizationId: string, storageMeta: any) {
+function validStoredArtifactPointer(key: string, organizationId: string, storageMeta: any) {
   const module = importResource(storageMeta?.module)
   const entityId = typeof storageMeta?.entityId === 'string' ? storageMeta.entityId : ''
   return Boolean(module) &&
@@ -28,13 +28,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const user = await requireAuth(request)
     const { id } = await params
     const document = await db.document.findUnique({ where: { id }, select: { type: true, fileUrl: true, title: true, editorState: true } })
-    const isImport = document?.type === 'import'
-    if (!document || (!isImport && !['truck', 'maintenance', 'purchase-invoice'].includes(document.type)) || !document.fileUrl?.startsWith('s3://')) {
+    const isStoredArtifact = document?.type === 'import' || document?.type === 'report'
+    if (!document || (!isStoredArtifact && !['truck', 'maintenance', 'purchase-invoice'].includes(document.type)) || !document.fileUrl?.startsWith('s3://')) {
       return NextResponse.json({ error: 'File not found' }, { status: 404 })
     }
 
     const storageMeta = (document.editorState as any)?.storage
-    const resource = isImport
+    const resource = isStoredArtifact
       ? importResource(storageMeta?.module)
       : document.type === 'truck' ? 'trucks' : document.type === 'purchase-invoice' ? 'purchase-invoices' : 'maintenance'
     if (!resource) return NextResponse.json({ error: 'File not found' }, { status: 404 })
@@ -42,15 +42,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const key = document.fileUrl.slice(5)
     const expectedOrganizationId = user.organizationId || user.organizationSlug || 'primary'
-    const validPointer = isImport
-      ? validImportPointer(key, expectedOrganizationId, storageMeta)
+    const validPointer = isStoredArtifact
+      ? validStoredArtifactPointer(key, expectedOrganizationId, storageMeta)
       : isOrganizationObjectKey(key, expectedOrganizationId) &&
         storageMeta?.organizationId === expectedOrganizationId &&
         storageMeta?.entityId != null &&
         storageMeta?.module === (document.type === 'truck' ? 'truck-documents' : document.type === 'purchase-invoice' ? 'purchase-invoice-documents' : 'maintenance-documents')
     if (!validPointer) return NextResponse.json({ error: 'File not found' }, { status: 404 })
 
-    const parentExists = isImport
+    const parentExists = isStoredArtifact
       ? true
       : document.type === 'purchase-invoice'
         ? Boolean(await db.purchaseInvoice.findUnique({ where: { id: String(storageMeta.entityId) }, select: { id: true } }))
@@ -65,7 +65,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const object = await getOrganizationObject(key)
     const safeName = (storageMeta?.fileName || document.title || 'download').replace(/[\r\n"\\]/g, '_')
-    const disposition = isImport ? 'attachment' : 'inline'
+    const disposition = isStoredArtifact ? 'attachment' : 'inline'
     return new NextResponse(object.body, { headers: {
       'Content-Type': object.contentType,
       'Content-Length': String(object.contentLength),
