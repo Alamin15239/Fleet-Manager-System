@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { FileText, Download } from 'lucide-react'
+import { persistGeneratedReport } from '@/lib/generated-report-storage'
 
 interface JobCardModalProps {
   isOpen: boolean
@@ -28,7 +29,7 @@ export function JobCardModal({ isOpen, onClose, maintenanceRecord }: JobCardModa
     status: maintenanceRecord?.status || 'SCHEDULED'
   })
 
-  const generateJobCard = () => {
+  const generateJobCard = async () => {
     const jobCardContent = `
 JOB CARD
 ========
@@ -47,11 +48,13 @@ Total Cost: ﷼{jobCardData.totalCost.toFixed(2)}
 Generated on: ${new Date().toLocaleString()}
     `.trim()
 
+    const fileName = `job-card-${jobCardData.plateNumber}-${Date.now()}.txt`
     const blob = new Blob([jobCardContent], { type: 'text/plain' })
+    await persistGeneratedReport({ module: 'job-card-report-downloads', fileName, blob })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `job-card-${jobCardData.plateNumber}-${Date.now()}.txt`
+    a.download = fileName
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
