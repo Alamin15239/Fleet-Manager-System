@@ -83,6 +83,7 @@ export interface PrismaClient {
   $transaction<T>(operation: (transaction: PrismaClient) => Promise<T>, options?: any): Promise<T>
   $transaction<T extends readonly Promise<any>[]>(operations: [...T], options?: any): Promise<{ [K in keyof T]: Awaited<T[K]> }>
   $queryRaw<T = any>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T>
+  $queryRawTyped<T = any>(rowShape: Record<string, string>): (strings: TemplateStringsArray, ...values: unknown[]) => Promise<T>
   $queryRawUnsafe<T = any>(query: string, ...values: unknown[]): Promise<T>
   $executeRaw(strings: TemplateStringsArray, ...values: unknown[]): Promise<number>
   $executeRawUnsafe(query: string, ...values: unknown[]): Promise<number>
