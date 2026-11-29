@@ -145,7 +145,12 @@ export function toUnsafeSqlTemplate(sql: string, values: unknown[]): {
  * returning malformed row objects.
  */
 export function rawResultColumns(sql: string): Record<string, string> {
-  // PostgreSQL permits scalar SELECT statements without FROM, e.g.\n  // SELECT current_database(), pg_database_size(current_database()).\n  // Capture the projection up to FROM when present, otherwise to the end.\n  const match = sql.match(/\\bselect\\b([\\s\\S]*?)(?:\\bfrom\\b|$)/i)\n  if (!match) throw new Error('Raw SQL must contain a SELECT statement')\n  const projection = match[1].replace(/;\\s*$/, '').trim()
+  // PostgreSQL permits scalar SELECT statements without FROM, e.g.
+  // SELECT current_database(), pg_database_size(current_database()).
+  // Capture the projection up to FROM when present, otherwise to the end.
+  const match = sql.match(/\bselect\b([\s\S]*?)(?:\bfrom\b|$)/i)
+  if (!match) throw new Error('Raw SQL must contain a SELECT statement')
+  const projection = match[1].replace(/;\s*$/, '').trim()
   const expressions: string[] = []
   let current = ''
   let depth = 0
