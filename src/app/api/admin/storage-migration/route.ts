@@ -3,7 +3,7 @@ import { requireAdmin } from '@/lib/auth'
 import { controlDb, decryptOrganizationDatabaseUrl, getPrimaryOrganization, type OrganizationRecord } from '@/lib/db'
 import { getPrimaryDatabaseUrl } from '@/lib/primary-database'
 import { createStorageMigrationDatabase } from '@/lib/storage-migration-database'
-import { migrateOrganizationStorage } from '@/lib/storage-migration'
+import { migrateOrganizationStorage, verifyOrganizationStorage } from '@/lib/storage-migration'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -12,7 +12,8 @@ export async function POST(request: NextRequest) {
   try {
     const administrator = await requireAdmin(request)
     if (!administrator.isPrimaryOrganization) return NextResponse.json({ error: 'Primary organization administrator access required' }, { status: 403 })
-    const body = await request.json().catch(() => ({})) as { execute?: boolean }
+    const body = await request.json().catch(() => ({})) as { execute?: boolean; verify?: boolean }
+    if (body.verify === true && body.execute === true) return NextResponse.json({ error: 'Verification is read-only; execute must be false' }, { status: 400 })
     const execute = body.execute === true
     const primary = await getPrimaryOrganization()
     const organizations = await controlDb.organization.findMany({ where: { status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } }) as OrganizationRecord[]
@@ -31,7 +32,9 @@ export async function POST(request: NextRequest) {
             ? decryptOrganizationDatabaseUrl(organization.encryptedDatabaseUrl)
             : (() => { throw new Error('Organization database is not configured') })()
         migrationDb = createStorageMigrationDatabase(databaseUrl)
-        const result = await migrateOrganizationStorage(migrationDb, organization.id || organization.slug, execute)
+        const result = body.verify === true
+          ? await verifyOrganizationStorage(migrationDb, organization.id || organization.slug)
+          : await migrateOrganizationStorage(migrationDb, organization.id || organization.slug, execute)
         results.push({ organization: organization.slug, ...result })
       } catch (error) {
         results.push({ organization: organization.slug, scanned: 0, planned: 0, migrated: 0, skipped: 0, failed: 1, failures: [{ type: 'organization-database', id: organization.id, reason: error instanceof Error ? error.message.slice(0, 200) : 'Database unavailable' }], remaining: {} })
@@ -40,7 +43,7 @@ export async function POST(request: NextRequest) {
       }
     }
     const totals = results.reduce((sum, item) => ({ scanned: sum.scanned + item.scanned, planned: sum.planned + item.planned, migrated: sum.migrated + item.migrated, skipped: sum.skipped + item.skipped, failed: sum.failed + item.failed }), { scanned: 0, planned: 0, migrated: 0, skipped: 0, failed: 0 })
-    return NextResponse.json({ success: totals.failed === 0, mode: execute ? 'migrate' : 'scan', totals, organizations: results, note: 'Run scan first. Execute only after confirming the planned records. Repeat until every remaining counter is zero.' }, { headers: { 'Cache-Control': 'no-store' } })
+    return NextResponse.json({ success: totals.failed === 0, mode: body.verify === true ? 'verify' : execute ? 'migrate' : 'scan', totals, organizations: results, note: body.verify === true ? 'Read-only object verification. No database rows or storage objects were modified.' : 'Run scan first. Execute only after confirming the planned records. Repeat until every remaining counter is zero.' }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
     const status = ['No token provided', 'Invalid token'].includes(message) ? 401 : message === 'Insufficient permissions' ? 403 : 503
