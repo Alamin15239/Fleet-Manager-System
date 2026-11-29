@@ -1,24 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requirePermission } from '@/lib/permission-middleware'
-import { ensureTireLifecycleTables } from '@/lib/tire-lifecycle'
 
 export async function GET(request: NextRequest) {
   const auth = await requirePermission(request, 'tire-management', 'read')
   if (auth instanceof NextResponse) return auth
 
   try {
-    await db.$transaction(async tx => ensureTireLifecycleTables(tx))
-    const [summary, inventory, damageByDriver, damageByReason, damageByVehicle, vehicleUsage, tireLife, purchaseBySupplier, inspectionDue, averageLife] = await Promise.all([
+    const [summaryRows, eventSummaryRows, inventory, damageByDriver, damageByReason, damageByVehicle, vehicleUsage, tireLife, purchaseBySupplier, inspectionDue, averageLife] = await Promise.all([
       db.$queryRawUnsafe<any[]>(`SELECT
         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "lifecycleStatus"='STOCK')::int AS "inStock",
         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "lifecycleStatus"='INSTALLED')::int AS "installed",
         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "lifecycleStatus"='ASSIGNED_UNVERIFIED')::int AS "assignedUnverified",
         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "lifecycleStatus"='DAMAGED')::int AS "damaged",
-        COUNT(*) FILTER (WHERE "lifecycleStatus"='DISPOSED')::int AS "disposed",
-        (SELECT COUNT(*)::int FROM "tire_lifecycle_events" WHERE "eventType"='RECEIVE') AS "totalReceived",
-        (SELECT COUNT(*)::int FROM "tire_lifecycle_events" WHERE "eventType"='DAMAGE') AS "damageEvents"
+        COUNT(*) FILTER (WHERE "lifecycleStatus"='DISPOSED')::int AS "disposed"
         FROM "tires"`),
+      db.$queryRawUnsafe<any[]>(`SELECT
+        COUNT(*) FILTER (WHERE "eventType"='RECEIVE')::int AS "totalReceived",
+        COUNT(*) FILTER (WHERE "eventType"='DAMAGE')::int AS "damageEvents"
+        FROM "tire_lifecycle_events"`),
       db.$queryRawUnsafe<any[]>(`SELECT "tireSize","manufacturer","lifecycleStatus",COUNT(*)::int AS "tireCount"
         FROM "tires" WHERE "deletedAt" IS NULL AND "lifecycleStatus"<>'DISPOSED'
         GROUP BY "tireSize","manufacturer","lifecycleStatus"
@@ -95,7 +95,7 @@ export async function GET(request: NextRequest) {
         ) life GROUP BY "manufacturer","tireSize" ORDER BY "averageLifeKm" DESC`)
     ])
     return NextResponse.json({
-      summary: summary[0] || { inStock: 0, installed: 0, assignedUnverified: 0, damaged: 0, disposed: 0, totalReceived: 0, damageEvents: 0 },
+      summary: { ...(summaryRows[0] || { inStock: 0, installed: 0, assignedUnverified: 0, damaged: 0, disposed: 0 }), ...(eventSummaryRows[0] || { totalReceived: 0, damageEvents: 0 }) },
       inventory, damageByDriver, damageByReason, damageByVehicle, vehicleUsage, tireLife, averageLife, purchaseBySupplier, inspectionDue
     })
   } catch (error) {
