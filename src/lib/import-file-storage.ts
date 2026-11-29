@@ -7,6 +7,10 @@ export const IMPORT_STORAGE_MODULES = {
   'tire-usage-imports': 'tire-management',
   'tire-stock-receipts': 'tire-management',
   'oil-change-imports': 'maintenance',
+  'tire-report-downloads': 'tire-management',
+  'maintenance-report-downloads': 'maintenance',
+  'purchase-invoice-report-downloads': 'purchase-invoices',
+  'job-card-report-downloads': 'maintenance',
 } as const
 
 export async function archiveImportFile(input: {
@@ -16,6 +20,8 @@ export async function archiveImportFile(input: {
   fileName: string
   contentType?: string
   body: Buffer
+  documentType?: 'import' | 'report'
+  category?: 'source-import' | 'generated-report'
 }) {
   if (!IMPORT_STORAGE_MODULES[input.module]) throw new Error('Unsupported import archive module')
   if (!input.body.length) throw new Error('Import file is empty')
@@ -39,7 +45,7 @@ export async function archiveImportFile(input: {
     const document = await db.document.create({
       data: {
         title: fileName,
-        type: 'import',
+        type: input.documentType || 'import',
         fileUrl: 's3://' + stored.key,
         createdById: input.userId,
         editorState: {
@@ -50,7 +56,7 @@ export async function archiveImportFile(input: {
             fileName,
             contentType,
             size: input.body.byteLength,
-            category: 'source-import',
+            category: input.category || (input.documentType === 'report' ? 'generated-report' : 'source-import'),
           },
         },
       },
