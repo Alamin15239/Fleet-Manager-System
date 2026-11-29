@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { getRequestDatabaseClient } from '@/lib/db'
 import { requireAuth } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
@@ -9,7 +9,8 @@ export const revalidate = 0
 export async function GET(request: NextRequest) {
   try {
     await requireAuth(request)
-    const rows = (await (db as any).$queryRawTyped({
+    const requestDb = await getRequestDatabaseClient()
+    const rows = (await (requestDb as any).$queryRawTyped({
       version: 'pg/text@1',
       rowCount: 'pg/int8@1',
     })`
