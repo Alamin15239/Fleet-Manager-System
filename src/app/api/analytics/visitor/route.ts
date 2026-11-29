@@ -75,10 +75,11 @@ export async function POST(request: NextRequest) {
         "city","timezone","latitude","longitude","userAgent","browser","os",
         "deviceType","startedAt","lastSeenAt","endedAt","pageViews","isBot","isIdle"
       ) VALUES (
-        $1,$2,$3,$4,$5,$6,
+        $1,$2,$3,$4,NULLIF($5,''),$6,
         CASE WHEN $7='pageview' THEN jsonb_build_array(jsonb_build_object('path',$6,'at',$8::text)) ELSE '[]'::jsonb END,
-        $9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,
-        $8,$8,NULL,CASE WHEN $7='pageview' THEN 1 ELSE 0 END,$24,$25
+        NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),NULLIF($13,''),NULLIF($14,''),NULLIF($15,''),NULLIF($16,''),NULLIF($17,''),
+        NULLIF($18,'')::double precision,NULLIF($19,'')::double precision,$20,$21,$22,$23,
+        $8::timestamp,$8::timestamp,NULL,CASE WHEN $7='pageview' THEN 1 ELSE 0 END,$24::boolean,$25::boolean
       )
       ON CONFLICT ("sessionId") DO UPDATE SET
         "visitorId"=EXCLUDED."visitorId",
@@ -121,14 +122,15 @@ export async function POST(request: NextRequest) {
           CASE WHEN $7='pageview' AND COALESCE("website_visitor_sessions"."pages"->-1->>'path','') <> EXCLUDED."pagePath" THEN 1 ELSE 0 END,
         "isBot"=EXCLUDED."isBot",
         "isIdle"=EXCLUDED."isIdle"`,
-      `visitor_${randomUUID()}`, visitorId, sessionId, domain, userId, pagePath,
-      eventType, now, clean(body.referrer, 1000) || null,
-      clean(body.source, 200) || null, clean(body.medium, 200) || null,
-      clean(body.campaign, 200) || null, ipAddress, location.country,
-      location.region, location.city, location.timezone,
-      Number.isFinite(location.latitude) ? location.latitude : null,
-      Number.isFinite(location.longitude) ? location.longitude : null,
-      userAgent, device.browser, device.os, device.deviceType, isBot, isIdle
+      `visitor_${randomUUID()}`, visitorId, sessionId, domain, userId || '', pagePath,
+      eventType, now.toISOString().slice(0, 23).replace('T', ' '),
+      clean(body.referrer, 1000), clean(body.source, 200), clean(body.medium, 200),
+      clean(body.campaign, 200), ipAddress || '', location.country || '',
+      location.region || '', location.city || '', location.timezone || '',
+      Number.isFinite(location.latitude) ? String(location.latitude) : '',
+      Number.isFinite(location.longitude) ? String(location.longitude) : '',
+      userAgent, device.browser, device.os, device.deviceType,
+      String(isBot), String(isIdle)
     )
 
     return NextResponse.json({ success: true }, {
