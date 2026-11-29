@@ -120,7 +120,11 @@ export async function POST(req: NextRequest) {
     // last occurrence carries the newest details.
     const rowsByKey = new Map<string, typeof rows[number]>()
     for (const row of rows) rowsByKey.set(row.importKey, row)
-    const freshRows = rows.filter(r => !matched.has(r.importKey))
+    // A workbook can contain repeated rows for the same date + plate identity.
+    // Keep the last row (the newest corrected details) and insert each unique
+    // sourceImportKey only once.
+    const uniqueRows = [...rowsByKey.values()]
+    const freshRows = uniqueRows.filter(r => !matched.has(r.importKey))
     const updateRows = [...matched.entries()].map(([key, rec]) => ({ row: rowsByKey.get(key)!, rec })).filter(x => x.row)
     const staleIds = staleRecords.map(rec => rec.id)
 
