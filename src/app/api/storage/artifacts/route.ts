@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireAuth } from '@/lib/auth'
+import { requireAdmin, requireAuth } from '@/lib/auth'
 import { requireRolePermission } from '@/lib/permission-middleware'
 import { archiveImportFile, IMPORT_STORAGE_MODULES } from '@/lib/import-file-storage'
 
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
     const resource = IMPORT_STORAGE_MODULES[storageModule]
     if (!resource) return NextResponse.json({ error: 'Unsupported report storage category' }, { status: 400 })
 
-    const user = await requireRolePermission(request, resource, 'read')
+    const user = resource === 'admin' ? await requireAdmin(request) : await requireRolePermission(request, resource, 'read')
     const submitted = form.get('file')
     if (!(submitted instanceof File) || submitted.size <= 0) {
       return NextResponse.json({ error: 'Choose a generated report file' }, { status: 400 })
