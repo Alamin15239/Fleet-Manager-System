@@ -669,6 +669,14 @@ export default function TireReportsSimple() {
         loading={pdfPreviewLoading}
         error={pdfPreviewError}
         downloadName={`tire-report-${format(new Date(), 'yyyy-MM-dd')}.pdf`}
+        onDownload={async () => {
+          if (!pdfPreviewUrl) throw new Error('No tire report is ready')
+          const response = await fetch(pdfPreviewUrl)
+          if (!response.ok) throw new Error('Could not read the tire report preview')
+          const blob = await response.blob()
+          const fileName = `tire-report-${format(new Date(), 'yyyy-MM-dd')}.pdf`
+          await persistGeneratedReport({ module: 'tire-report-downloads', fileName, blob })
+        }}
       />
     </div>
   )
