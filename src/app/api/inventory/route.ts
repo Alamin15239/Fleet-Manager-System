@@ -247,6 +247,7 @@ export async function PATCH(request: NextRequest) {
     const vehicleId = String(body.vehicleId || '').trim()
     const quantity = Number(body.quantity)
     const unitCost = body.unitCost === '' || body.unitCost == null ? null : Number(body.unitCost)
+    let resolvedUnitCost = unitCost
     const transactionDate = body.transactionDate ? new Date(body.transactionDate) : new Date()
     if (!transactionId || !itemId || !Number.isFinite(quantity) || quantity <= 0 ||
         !['truck', 'trailer'].includes(vehicleType) || !vehicleId ||
@@ -313,6 +314,7 @@ export async function PATCH(request: NextRequest) {
         const oldLine = matches[0]?.line
         const oldLineCost = oldLine ? Number(oldLine.quantity || 0) * Number(oldLine.unitCost || 0) : 0
         const nextUnitCost = unitCost ?? Number(oldLine?.unitCost ?? old.unitCost ?? 0)
+        resolvedUnitCost = nextUnitCost
         const nextLineCost = quantity * nextUnitCost
         const nextLine = { ...(oldLine || {}), type: 'PART', inventoryItemId: itemId, description: item[0].name, quantity, unitCost: nextUnitCost, remarks: body.notes ? String(body.notes).trim() : (body.reference ? String(body.reference).trim() : 'Issued from Spare Parts'), sourceId: old.sourceId || transactionId, sourceType: old.sourceType || 'SPARE_PARTS' }
         const nextLines = matches.length ? lines.map((line, index) => index === matches[0].index ? nextLine : line) : [...lines, nextLine]
@@ -339,7 +341,7 @@ export async function PATCH(request: NextRequest) {
         WHERE "id"=$1 RETURNING *`,
         transactionId, itemId, quantity, transactionDate,
         body.reference ? String(body.reference).trim() : null,
-        vehicleType, vehicleId, unitCost,
+        vehicleType, vehicleId, resolvedUnitCost,
         body.notes ? String(body.notes).trim() : null, resolvedJobCardId)
       return updated[0]
     }, { timeout: 30000, maxWait: 10000 })
@@ -351,7 +353,7 @@ export async function PATCH(request: NextRequest) {
         message === 'Selected vehicle not found or inactive' || message.includes('record was not found') ? 404
       : message.includes('Only issued-part') || message.includes('Enter a part') ||
         message.includes('does not support') || message.includes('multiple or missing') ||
-        message.includes('must remain assigned') || message.includes('another vehicle') ? 400
+        message.includes('must remain assigned') || message.includes('another vehicle') || message.includes('Multiple same-day Job Cards') || message.includes('multiple lines for this issue') ? 400
       : message.includes('Insufficient stock') ? 409 : 500
     return NextResponse.json({ error: message }, { status })
   }
