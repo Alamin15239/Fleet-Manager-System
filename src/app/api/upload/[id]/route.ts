@@ -66,7 +66,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const object = await getOrganizationObject(key)
     const safeName = (storageMeta?.fileName || document.title || 'download').replace(/[\r\n"\\]/g, '_')
-    const disposition = isStoredArtifact ? 'attachment' : 'inline'
+    const disposition = isStoredArtifact && request.nextUrl.searchParams.get('inline') !== '1' ? 'attachment' : 'inline'
     return new NextResponse(object.body, { headers: {
       'Content-Type': object.contentType,
       'Content-Length': String(object.contentLength),
