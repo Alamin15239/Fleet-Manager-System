@@ -7,8 +7,15 @@ describe('storage pointer parsing and tenant validation', () => {
     expect(extractS3ObjectKeys(Buffer.from('s3://' + key))).toEqual([key])
   })
 
+  it('recognizes raw object keys that were stored without the s3 scheme', () => {
+    const key = 'organizations/org-a/job-card-attachments/jc-1/file.pdf'
+    expect(extractS3ObjectKeys(key)).toEqual([key])
+    expect(extractS3ObjectKeys(JSON.stringify({ fileUrl: key }))).toEqual([key])
+  })
+
   it('does not silently ignore malformed or non-organization S3 pointers', () => {
     expect(extractS3ObjectKeys('s3://wrong-bucket/file.pdf')).toEqual(['wrong-bucket/file.pdf'])
+    expect(extractS3ObjectKeys('S3://wrong-bucket/file.pdf')).toEqual(['wrong-bucket/file.pdf'])
     expect(extractS3ObjectKeys('s3://')).toEqual([''])
   })
 
