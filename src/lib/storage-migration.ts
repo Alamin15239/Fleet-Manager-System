@@ -235,7 +235,7 @@ export async function migrateOrganizationStorage(client: any, organizationId: st
   result.remaining = {
     profileImages: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "users" WHERE "profileImage" LIKE ${'data:image%'}`),
     truckImages: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "trucks" WHERE "image" LIKE ${'data:image%'}`),
-    vehicleDocuments: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "vehicle_documents" WHERE "fileData" IS NOT NULL AND left(encode("fileData", 'escape'), 5) <> 's3://'`),
+    vehicleDocuments: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "vehicle_documents" WHERE "fileData" IS NOT NULL AND octet_length("fileData") > 0 AND left(encode("fileData", 'escape'), 5) <> 's3://'`),
     documentFiles: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "documents" WHERE "fileUrl" LIKE ${'data:%'}`),
     jobCardItems: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "workshop_job_cards" WHERE "items"::text LIKE ${'%data:%'}`),
     jobCardChecklist: await countRemaining(client.$queryRaw`SELECT COUNT(*) AS count FROM "workshop_job_cards" WHERE "checklist"::text LIKE ${'%data:%'}`),
