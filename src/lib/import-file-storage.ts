@@ -25,7 +25,7 @@ export async function archiveImportFile(input: {
   documentType?: 'import' | 'report'
   category?: 'source-import' | 'generated-report'
 }) {
-  if (!IMPORT_STORAGE_MODULES[input.module]) throw new Error('Unsupported import archive module')
+  if (!Object.prototype.hasOwnProperty.call(IMPORT_STORAGE_MODULES, input.module)) throw new Error('Unsupported import archive module')
   if (!input.body.length) throw new Error('Import file is empty')
 
   const entityId = randomUUID()
