@@ -64,78 +64,165 @@ function serializeInvoice(invoice: any) {
 export async function GET(request: NextRequest) {
   try {
     await requireRolePermission(request, 'purchase-invoices', 'read')
-    await ensureInventoryInvoiceColumns()
 
-    const [invoices, vendors, trucks, trailers, accounts, balances, totals, company, inventoryItems] = await Promise.all([
-      db.purchaseInvoice.findMany({
-        include: {
-          vendor: true,
-          lines: { include: { truck: true, trailer: true }, orderBy: { lineNumber: 'asc' } },
-        },
-        orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
-        take: 500,
-      }),
-      db.vendor.findMany({ orderBy: { name: 'asc' } }),
-      db.truck.findMany({ where: { isDeleted: false }, orderBy: { licensePlate: 'asc' }, select: { id: true, licensePlate: true, make: true, model: true, year: true } }),
-      db.trailer.findMany({ where: { isDeleted: false }, orderBy: { number: 'asc' }, select: { id: true, number: true } }),
-      db.fleetLedgerAccount.findMany({ where: { isActive: true }, include: { truck: true, trailer: true, vendor: true } }),
-      db.purchaseJournalLine.groupBy({ by: ['accountId'], _sum: { debit: true, credit: true } }),
-      db.purchaseInvoice.aggregate({
-        where: { status: 'POSTED' },
-        _count: { _all: true },
-        _sum: { subtotal: true, vatTotal: true, grandTotal: true },
-      }),
-      db.settings.findFirst({ select: { companyName: true, companyAddress: true, companyPhone: true, companyEmail: true } }),
-      db.$queryRawUnsafe<any[]>(`SELECT "id","name","partNumber","category","unit","oilGrade" FROM "inventory_items" ORDER BY "name" ASC`),
+    // This is a read-only ledger screen. Use explicit SQL projections rather
+    // than nested Prisma relation includes so a single relation-contract
+    // mismatch cannot blank the entire accounts workspace.
+    const [
+      invoiceRows, lineRows, vendors, trucks, trailers, accounts, balances,
+      totalsRows, companyRows, inventoryItems
+    ] = await Promise.all([
+      db.$queryRawUnsafe<any[]>(`
+        SELECT
+          pi."id", pi."internalNumber", pi."vendorInvoiceNumber", pi."vendorId",
+          pi."invoiceDate", pi."dueDate", pi."isVatInvoice", pi."pricesIncludeVat",
+          pi."vatRate", pi."subtotal", pi."vatTotal", pi."grandTotal", pi."notes",
+          pi."status", pi."createdById", pi."createdAt", pi."updatedAt",
+          v."id" AS "vendor_id", v."name" AS "vendor_name",
+          v."vatRegistration" AS "vendor_vatRegistration", v."phone" AS "vendor_phone",
+          v."email" AS "vendor_email", v."address" AS "vendor_address",
+          v."notes" AS "vendor_notes", v."isActive" AS "vendor_isActive"
+        FROM "purchase_invoices" pi
+        LEFT JOIN "vendors" v ON v."id" = pi."vendorId"
+        ORDER BY pi."invoiceDate" DESC, pi."createdAt" DESC
+        LIMIT 500
+      `),
+      db.$queryRawUnsafe<any[]>(`
+        SELECT
+          pil."id", pil."invoiceId", pil."lineNumber", pil."category",
+          pil."description", pil."quantity", pil."unitPrice", pil."netAmount",
+          pil."vatAmount", pil."totalAmount", pil."truckId", pil."trailerId",
+          pil."inventoryItemId",
+          tr."id" AS "truck_id", tr."licensePlate" AS "truck_licensePlate",
+          tr."make" AS "truck_make", tr."model" AS "truck_model", tr."year" AS "truck_year",
+          tl."id" AS "trailer_id", tl."number" AS "trailer_number"
+        FROM "purchase_invoice_lines" pil
+        LEFT JOIN "trucks" tr ON tr."id" = pil."truckId"
+        LEFT JOIN "trailers" tl ON tl."id" = pil."trailerId"
+        ORDER BY pil."invoiceId" ASC, pil."lineNumber" ASC
+      `),
+      db.$queryRawUnsafe<any[]>(`
+        SELECT "id","name","vatRegistration","phone","email","address","notes","isActive","createdAt","updatedAt"
+        FROM "vendors" ORDER BY "name" ASC
+      `),
+      db.$queryRawUnsafe<any[]>(`
+        SELECT "id","licensePlate","make","model","year"
+        FROM "trucks" WHERE "isDeleted"=false ORDER BY "licensePlate" ASC
+      `),
+      db.$queryRawUnsafe<any[]>(`
+        SELECT "id","number" FROM "trailers"
+        WHERE "isDeleted"=false ORDER BY "number" ASC
+      `),
+      db.$queryRawUnsafe<any[]>(`
+        SELECT "id","code","name","type","truckId","trailerId","vendorId","isActive"
+        FROM "fleet_ledger_accounts" WHERE "isActive"=true
+      `),
+      db.$queryRawUnsafe<any[]>(`
+        SELECT "accountId", COALESCE(SUM("debit"),0) AS "debit",
+          COALESCE(SUM("credit"),0) AS "credit"
+        FROM "purchase_journal_lines" GROUP BY "accountId"
+      `),
+      db.$queryRawUnsafe<any[]>(`
+        SELECT COUNT(*) FILTER (WHERE "status"='POSTED')::int AS "invoiceCount",
+          COALESCE(SUM("subtotal") FILTER (WHERE "status"='POSTED'),0) AS "subtotal",
+          COALESCE(SUM("vatTotal") FILTER (WHERE "status"='POSTED'),0) AS "vatTotal",
+          COALESCE(SUM("grandTotal") FILTER (WHERE "status"='POSTED'),0) AS "payableTotal"
+        FROM "purchase_invoices"
+      `),
+      db.$queryRawUnsafe<any[]>(`
+        SELECT "companyName","companyAddress","companyPhone","companyEmail"
+        FROM "settings" ORDER BY "createdAt" ASC LIMIT 1
+      `),
+      db.$queryRawUnsafe<any[]>(`
+        SELECT "id","name","partNumber","category","unit","oilGrade"
+        FROM "inventory_items" ORDER BY "name" ASC
+      `)
     ])
 
-    const balanceByAccount = new Map(balances.map((row) => [row.accountId, {
-      debit: asNumber(row._sum.debit),
-      credit: asNumber(row._sum.credit),
+    const linesByInvoice = new Map<string, any[]>()
+    for (const row of lineRows) {
+      const line = {
+        id: row.id, invoiceId: row.invoiceId, lineNumber: row.lineNumber,
+        category: row.category, description: row.description, quantity: row.quantity,
+        unitPrice: row.unitPrice, netAmount: row.netAmount, vatAmount: row.vatAmount,
+        totalAmount: row.totalAmount, truckId: row.truckId, trailerId: row.trailerId,
+        inventoryItemId: row.inventoryItemId,
+        truck: row.truck_id ? {
+          id: row.truck_id, licensePlate: row.truck_licensePlate,
+          make: row.truck_make, model: row.truck_model, year: row.truck_year
+        } : null,
+        trailer: row.trailer_id ? { id: row.trailer_id, number: row.trailer_number } : null
+      }
+      const current = linesByInvoice.get(String(row.invoiceId)) || []
+      current.push(line)
+      linesByInvoice.set(String(row.invoiceId), current)
+    }
+
+    const invoices = invoiceRows.map((row: any) => ({
+      id: row.id, internalNumber: row.internalNumber,
+      vendorInvoiceNumber: row.vendorInvoiceNumber, vendorId: row.vendorId,
+      invoiceDate: row.invoiceDate, dueDate: row.dueDate,
+      isVatInvoice: row.isVatInvoice, pricesIncludeVat: row.pricesIncludeVat,
+      vatRate: row.vatRate, subtotal: row.subtotal, vatTotal: row.vatTotal,
+      grandTotal: row.grandTotal, notes: row.notes, status: row.status,
+      createdById: row.createdById, createdAt: row.createdAt, updatedAt: row.updatedAt,
+      vendor: row.vendor_id ? {
+        id: row.vendor_id, name: row.vendor_name,
+        vatRegistration: row.vendor_vatRegistration, phone: row.vendor_phone,
+        email: row.vendor_email, address: row.vendor_address,
+        notes: row.vendor_notes, isActive: row.vendor_isActive
+      } : null,
+      lines: linesByInvoice.get(String(row.id)) || []
+    }))
+
+    const balanceByAccount = new Map(balances.map((row: any) => [row.accountId, {
+      debit: asNumber(row.debit), credit: asNumber(row.credit)
     }]))
-    const accountByTruck = new Map(accounts.filter((account) => account.truckId).map((account) => [account.truckId!, account]))
-    const accountByTrailer = new Map(accounts.filter((account) => account.trailerId).map((account) => [account.trailerId!, account]))
-    const accountByVendor = new Map(accounts.filter((account) => account.vendorId).map((account) => [account.vendorId!, account]))
+    const accountByTruck = new Map(accounts.filter((account: any) => account.truckId).map((account: any) => [account.truckId, account]))
+    const accountByTrailer = new Map(accounts.filter((account: any) => account.trailerId).map((account: any) => [account.trailerId, account]))
+    const accountByVendor = new Map(accounts.filter((account: any) => account.vendorId).map((account: any) => [account.vendorId, account]))
     const accountBalance = (accountId?: string | null, natural: 'debit' | 'credit' = 'debit') => {
       if (!accountId) return 0
-      const balance = balanceByAccount.get(accountId)
+      const balance = balanceByAccount.get(accountId) as any
       return balance ? Math.max(0, natural === 'debit' ? balance.debit - balance.credit : balance.credit - balance.debit) : 0
     }
 
     const vehicleAccounts = [
-      ...trucks.map((truck) => {
-        const account = accountByTruck.get(truck.id)
-        return { id: account?.id || null, assetType: 'TRUCK', assetId: truck.id, label: `${truck.licensePlate} · ${truck.make} ${truck.model}`.trim(), code: account?.code || `TRK-${truck.id}`, balance: accountBalance(account?.id) }
+      ...trucks.map((truck: any) => {
+        const account: any = accountByTruck.get(truck.id)
+        return { id: account?.id || null, assetType: 'TRUCK', assetId: truck.id,
+          label: `${truck.licensePlate} · ${truck.make} ${truck.model}`.trim(),
+          code: account?.code || `TRK-${truck.id}`, balance: accountBalance(account?.id) }
       }),
-      ...trailers.map((trailer) => {
-        const account = accountByTrailer.get(trailer.id)
-        return { id: account?.id || null, assetType: 'TRAILER', assetId: trailer.id, label: `Trailer ${trailer.number}`, code: account?.code || `TRL-${trailer.id}`, balance: accountBalance(account?.id) }
-      }),
+      ...trailers.map((trailer: any) => {
+        const account: any = accountByTrailer.get(trailer.id)
+        return { id: account?.id || null, assetType: 'TRAILER', assetId: trailer.id,
+          label: `Trailer ${trailer.number}`, code: account?.code || `TRL-${trailer.id}`,
+          balance: accountBalance(account?.id) }
+      })
     ]
-    const vendorAccounts = vendors.map((vendor) => {
-      const account = accountByVendor.get(vendor.id)
-      return { id: account?.id || null, vendorId: vendor.id, label: vendor.name, code: account?.code || `AP-${vendor.id}`, active: vendor.isActive, balance: accountBalance(account?.id, 'credit') }
+    const vendorAccounts = vendors.map((vendor: any) => {
+      const account: any = accountByVendor.get(vendor.id)
+      return { id: account?.id || null, vendorId: vendor.id, label: vendor.name,
+        code: account?.code || `AP-${vendor.id}`, active: vendor.isActive,
+        balance: accountBalance(account?.id, 'credit') }
     })
-    const inputVatAccount = accounts.find((account) => account.type === 'INPUT_VAT')
+    const inputVatAccount = accounts.find((account: any) => account.type === 'INPUT_VAT')
+    const totals = totalsRows[0] || {}
 
     return NextResponse.json({
       success: true,
-      company,
+      company: companyRows[0] || null,
       invoices: invoices.map(serializeInvoice),
-      vendors,
-      inventoryItems,
-      trucks,
-      trailers,
-      vehicleAccounts,
-      vendorAccounts,
+      vendors, inventoryItems, trucks, trailers, vehicleAccounts, vendorAccounts,
       inputVatBalance: accountBalance(inputVatAccount?.id),
       summary: {
-        invoiceCount: totals._count._all,
-        subtotal: asNumber(totals._sum.subtotal),
-        vatTotal: asNumber(totals._sum.vatTotal),
-        payableTotal: asNumber(totals._sum.grandTotal),
-      },
-    })
+        invoiceCount: asNumber(totals.invoiceCount),
+        subtotal: asNumber(totals.subtotal),
+        vatTotal: asNumber(totals.vatTotal),
+        payableTotal: asNumber(totals.payableTotal)
+      }
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     console.error('Purchase invoice list API failed:', error)
     const message = error instanceof Error ? error.message : ''
@@ -143,7 +230,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, error: status === 401 ? 'Authentication required' : status === 403 ? 'Access denied' : 'Failed to load purchase invoices' }, { status })
   }
 }
-
 export async function POST(request: NextRequest) {
   try {
     const user = await requireRolePermission(request, 'purchase-invoices', 'create')
