@@ -145,7 +145,7 @@ export function toUnsafeSqlTemplate(sql: string, values: unknown[]): {
  * returning malformed row objects.
  */
 export function rawResultColumns(sql: string): Record<string, string> {
-  const match = sql.match(/\\bselect\\b([\\s\\S]*?)\\bfrom\\b/i)
+  const match = sql.match(/\bselect\b([\s\S]*?)\bfrom\b/i)
   if (!match) throw new Error('Raw SELECT must include a FROM clause')
   const projection = match[1]
   const expressions: string[] = []
@@ -170,8 +170,8 @@ export function rawResultColumns(sql: string): Record<string, string> {
 
   const result: Record<string, string> = {}
   for (const expression of expressions) {
-    const alias = expression.match(/\\s+AS\\s+(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_$]*))\\s*$/i)
-    const direct = expression.match(/^(?:(?:"?[A-Za-z_][A-Za-z0-9_$]*"?)\\.)?"?([A-Za-z_][A-Za-z0-9_$]*)"?$/)
+    const alias = expression.match(/\s+AS\s+(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_$]*))\s*$/i)
+    const direct = expression.match(/^(?:(?:"?[A-Za-z_][A-Za-z0-9_$]*"?)\.)?"?([A-Za-z_][A-Za-z0-9_$]*)"?$/)
     const name = alias?.[1] ?? alias?.[2] ?? direct?.[1]
     if (!name || name === '*') throw new Error('Cannot infer a result column name from raw SQL projection: ' + expression)
     result[name] = 'pg/text@1'
