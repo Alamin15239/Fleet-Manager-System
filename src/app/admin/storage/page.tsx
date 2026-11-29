@@ -59,6 +59,7 @@ export default function StorageIntegrityPage() {
 
   const loadArtifacts = async () => {
     setArchiveLoading(true)
+    setError('')
     try {
       const response = await apiGet('/api/storage/artifacts')
       const body = await response.json()
