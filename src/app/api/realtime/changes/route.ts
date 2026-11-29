@@ -50,6 +50,11 @@ export async function GET(request: NextRequest) {
     )
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
+    console.error('[realtime/changes] request failed', {
+      name: error instanceof Error ? error.name : 'UnknownError',
+      message: message.slice(0, 500),
+      stack: error instanceof Error ? error.stack?.split('\n').slice(0, 8).join('\n') : undefined,
+    })
     const status = ['No token provided', 'Invalid token'].includes(message) ? 401 : 500
     return NextResponse.json({ error: status === 401 ? 'Authentication required' : 'Unable to check data updates' }, { status })
   }
