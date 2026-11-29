@@ -21,6 +21,7 @@ import { buildPurchaseInvoiceReportEntries, renderPurchaseInvoiceReportDocument,
 import { usePurchaseInvoicePdfUrl } from '@/hooks/use-purchase-invoice-pdf-url'
 import { FileUpload } from '@/components/file-upload'
 import { createPurchaseInvoiceReportQrDataUrl } from '@/lib/purchase-invoice-report-qr'
+import { persistGeneratedPdf } from '@/lib/generated-pdf-storage'
 
 type Category = 'MAINTENANCE' | 'SPARE_PARTS' | 'TIRE' | 'BATTERY' | 'OIL_FILTER' | 'OTHER'
 type AssetType = 'TRUCK' | 'TRAILER'
@@ -207,7 +208,10 @@ export default function PurchaseInvoicesPage() {
     vendorId: '', vendorInvoiceNumber: '', invoiceDate: new Date().toISOString().slice(0, 10), dueDate: '',
     isVatInvoice: true, pricesIncludeVat: false, vatRate: '15', notes: '', lines: [blankLine()],
   })
-  const invoicePdf = usePurchaseInvoicePdfUrl(invoiceDocumentHtml)
+  const invoicePdf = usePurchaseInvoicePdfUrl(invoiceDocumentHtml, {}, selectedInvoice ? {
+    entityId: selectedInvoice.id,
+    fileName: `${selectedInvoice.internalNumber}.pdf`,
+  } : undefined)
   const batchPdf = usePurchaseInvoicePdfUrl(batchDocumentHtml)
   const reportPdf = usePurchaseInvoicePdfUrl(reportDocumentHtml)
   const canRead = canAccess('purchase-invoices')
@@ -520,7 +524,8 @@ export default function PurchaseInvoicesPage() {
     if (!selectedInvoice || !invoiceDocumentHtml) return
     setSaving(true)
     try {
-      await downloadPurchaseInvoicePdf(invoiceDocumentHtml, `${selectedInvoice.internalNumber}.pdf`)
+      const fileName = `${selectedInvoice.internalNumber}.pdf`
+      await downloadPurchaseInvoicePdf(invoiceDocumentHtml, fileName, {}, blob => persistGeneratedPdf({ type: 'purchase-invoice', entityId: selectedInvoice.id, fileName, blob }))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to download invoice PDF')
     } finally {

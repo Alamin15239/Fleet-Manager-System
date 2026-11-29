@@ -98,6 +98,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'A valid truck or maintenance record is required' }, { status: 400 })
     }
     const permissionResource = type === 'truck' ? 'trucks' : type === 'purchase-invoice' ? 'purchase-invoices' : 'maintenance'
+    const generated = data.get('generated') === 'true'
     const user = await requireRolePermission(request, permissionResource, 'update')
     const parentExists = await attachmentParentExists(type, entityId)
     if (!parentExists) return NextResponse.json({ error: 'The selected fleet record was not found' }, { status: 404 })
@@ -123,32 +124,50 @@ export async function POST(request: NextRequest) {
     })
     uploadedKey = stored.key
 
+    const storageMetadata = {
+      organizationId: authUser.organizationId || authUser.organizationSlug || 'primary',
+      module: type === 'truck' ? 'truck-documents' : type === 'purchase-invoice' ? 'purchase-invoice-documents' : 'maintenance-documents',
+      entityId,
+      fileName: originalName,
+      contentType: file.type,
+      size: file.size,
+      ...(generated ? { generated: true } : {}),
+    }
     let documentRecord
+    let previousGeneratedKey: string | null = null
     try {
-      documentRecord = await db.document.create({
-        data: {
-          title: originalName,
-          type,
-          fileUrl: 's3://' + stored.key,
-          createdById: user.id,
-          editorState: {
-            storage: {
-              organizationId: authUser.organizationId || authUser.organizationSlug || 'primary',
-              module: type === 'truck' ? 'truck-documents' : type === 'purchase-invoice' ? 'purchase-invoice-documents' : 'maintenance-documents',
-              entityId,
-              fileName: originalName,
-              contentType: file.type,
-              size: file.size,
-            },
-          },
-        },
-        select: { id: true },
-      })
+      const existingGenerated = generated
+        ? await db.document.findFirst({
+            where: { type, editorState: { path: ['storage', 'entityId'], equals: entityId } },
+            select: { id: true, fileUrl: true, editorState: true },
+            orderBy: { updatedAt: 'desc' },
+          })
+        : null
+      const existingStorage = existingGenerated?.editorState && typeof existingGenerated.editorState === 'object'
+        ? (existingGenerated.editorState as any).storage
+        : null
+      if (existingGenerated && existingStorage?.generated === true && typeof existingGenerated.fileUrl === 'string' && existingGenerated.fileUrl.startsWith('s3://')) {
+        previousGeneratedKey = existingGenerated.fileUrl.slice(5)
+        documentRecord = await db.document.update({
+          where: { id: existingGenerated.id },
+          data: { title: originalName, fileUrl: 's3://' + stored.key, createdById: user.id, editorState: { storage: storageMetadata } },
+          select: { id: true },
+        })
+      } else {
+        documentRecord = await db.document.create({
+          data: { title: originalName, type, fileUrl: 's3://' + stored.key, createdById: user.id, editorState: { storage: storageMetadata } },
+          select: { id: true },
+        })
+      }
     } catch (dbError) {
       console.error('Error saving file metadata to database:', dbError)
       await deleteOrganizationObject(stored.key).catch(cleanupError => console.error('Failed to clean up untracked object:', cleanupError))
       uploadedKey = undefined
       return NextResponse.json({ error: 'File metadata could not be saved. Please retry the upload.' }, { status: 500, headers: { 'Cache-Control': 'no-store' } })
+    }
+    uploadedKey = undefined
+    if (previousGeneratedKey) {
+      await deleteOrganizationObject(previousGeneratedKey).catch(cleanupError => console.error('Previous generated PDF cleanup failed:', cleanupError))
     }
 
     const fileUrl = '/api/upload/' + documentRecord.id

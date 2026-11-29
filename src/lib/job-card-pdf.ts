@@ -113,8 +113,9 @@ export async function createJobCardPdfBlob(documentHtml: string, renderWindow: W
 }
 
 
-export async function downloadJobCardPdf(documentHtml: string, filename: string) {
+export async function downloadJobCardPdf(documentHtml: string, filename: string, onBlob?: (blob: Blob) => Promise<void>) {
   const blob = await createJobCardPdfBlob(documentHtml)
+  if (onBlob) await onBlob(blob)
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

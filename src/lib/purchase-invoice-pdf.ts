@@ -69,8 +69,9 @@ export async function createPurchaseInvoicePdfBlob(documentHtml: string, options
   }
 }
 
-export async function downloadPurchaseInvoicePdf(documentHtml: string, filename: string, options: PurchaseInvoicePdfOptions = {}) {
+export async function downloadPurchaseInvoicePdf(documentHtml: string, filename: string, options: PurchaseInvoicePdfOptions = {}, onBlob?: (blob: Blob) => Promise<void>) {
   const blob = await createPurchaseInvoicePdfBlob(documentHtml, options)
+  if (onBlob) await onBlob(blob)
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

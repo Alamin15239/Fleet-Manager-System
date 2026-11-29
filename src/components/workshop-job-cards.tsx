@@ -20,6 +20,7 @@ import { usePermissions } from '@/contexts/permissions-context'
 import { PdfPreviewDialog } from '@/components/pdf-preview-dialog'
 import { FileUpload } from '@/components/file-upload'
 import { restorePrivateJobCardStoragePointers } from '@/lib/job-card-share-storage'
+import { persistGeneratedPdf } from '@/lib/generated-pdf-storage'
 
 type VehicleType = 'truck' | 'trailer'
 type LineItem = { type: string; description: string; quantity: number; remarks: string; inventoryItemId?: string | null; unitCost?: number | null; sourceId?: string; sourceType?: string }
@@ -184,6 +185,8 @@ export default function WorkshopJobCards() {
     try {
       const documentHtml = await renderCardDocument(card)
       const blob = await createJobCardPdfBlob(documentHtml)
+      const fileName = `${String(card.jobNumber || 'job-card').replace(/[^a-z0-9-_]/gi, '_')}.pdf`
+      void persistGeneratedPdf({ type: 'maintenance', entityId: card.id, fileName, blob }).catch(error => console.error('Could not persist generated job-card PDF:', error))
       const url = URL.createObjectURL(blob)
       setPdfPreviewUrl(url)
     } catch (error) {
@@ -198,7 +201,8 @@ export default function WorkshopJobCards() {
   const downloadCard = async (card: JobCard) => {
     setDownloadingId(card.id)
     try {
-      await downloadJobCardPdf(await renderCardDocument(card), `${String(card.jobNumber || 'job-card').replace(/[^a-z0-9-_]/gi, '_')}.pdf`)
+      const fileName = `${String(card.jobNumber || 'job-card').replace(/[^a-z0-9-_]/gi, '_')}.pdf`
+      await downloadJobCardPdf(await renderCardDocument(card), fileName, blob => persistGeneratedPdf({ type: 'maintenance', entityId: card.id, fileName, blob }))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to download the job card PDF')
     } finally {

@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { createPurchaseInvoicePdfBlob, type PurchaseInvoicePdfOptions } from '@/lib/purchase-invoice-pdf'
+import { persistGeneratedPdf } from '@/lib/generated-pdf-storage'
 
-export function usePurchaseInvoicePdfUrl(html: string, options: PurchaseInvoicePdfOptions = {}) {
+export function usePurchaseInvoicePdfUrl(html: string, options: PurchaseInvoicePdfOptions = {}, persist?: { entityId: string; fileName: string }) {
   const [url, setUrl] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -25,6 +26,9 @@ export function usePurchaseInvoicePdfUrl(html: string, options: PurchaseInvoiceP
     void createPurchaseInvoicePdfBlob(html, { orientation, pageSelector, pageWidthPx, pageHeightPx })
       .then((blob) => {
         if (cancelled) return
+        if (persist) void persistGeneratedPdf({ type: 'purchase-invoice', entityId: persist.entityId, fileName: persist.fileName, blob }).catch((cause) => {
+          console.error('Could not persist generated purchase invoice PDF:', cause)
+        })
         nextUrl = URL.createObjectURL(blob)
         setUrl(nextUrl)
       })
@@ -36,7 +40,7 @@ export function usePurchaseInvoicePdfUrl(html: string, options: PurchaseInvoiceP
       cancelled = true
       if (nextUrl) URL.revokeObjectURL(nextUrl)
     }
-  }, [html, orientation, pageSelector, pageWidthPx, pageHeightPx])
+  }, [html, orientation, pageSelector, pageWidthPx, pageHeightPx, persist?.entityId, persist?.fileName])
 
   return { url, loading, error }
 }
