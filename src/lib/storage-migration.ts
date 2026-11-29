@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { deleteOrganizationObject, getOrganizationObject, putOrganizationObject } from '@/lib/object-storage'
+import { deleteOrganizationObject, getOrganizationObject, listOrganizationObjectKeys, putOrganizationObject } from '@/lib/object-storage'
 import { extractS3ObjectKeys, isSafeOrganizationObjectKey } from '@/lib/storage-pointer-parser'
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024
@@ -255,6 +255,10 @@ export type StorageVerificationResult = {
   missing: number
   failures: Array<{ source: string; id: string; key: string; reason: string }>
   sources: Record<string, number>
+  listedObjects?: number
+  orphaned?: number
+  orphanKeys?: string[]
+  listingError?: string
 }
 
 /**
@@ -335,6 +339,20 @@ export async function verifyOrganizationStorage(client: any, organizationId: str
       result.missing++
       result.failures.push({ source: reference.source, id: reference.id, key: reference.key, reason: reason || 'Object could not be verified' })
     }
+  }
+
+  // Optional inventory comparison identifies unreferenced objects for review.
+  // Never delete these automatically: an unreferenced object may be a recent
+  // upload whose database transaction is still being completed.
+  try {
+    const objectKeys = await listOrganizationObjectKeys(organizationId)
+    const referencedKeys = new Set(references.map(reference => reference.key))
+    const orphanKeys = objectKeys.filter(key => !referencedKeys.has(key))
+    result.listedObjects = objectKeys.length
+    result.orphaned = orphanKeys.length
+    result.orphanKeys = orphanKeys.slice(0, 100)
+  } catch (error) {
+    result.listingError = error instanceof Error ? error.message.slice(0, 180) : 'Bucket object inventory is unavailable'
   }
   return result
 }
