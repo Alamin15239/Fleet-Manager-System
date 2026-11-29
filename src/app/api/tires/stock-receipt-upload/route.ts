@@ -4,6 +4,7 @@ import { Readable } from 'node:stream'
 import { createHash } from 'node:crypto'
 import { db } from '@/lib/db'
 import { requireRolePermission } from '@/lib/permission-middleware'
+import { archiveImportFile } from '@/lib/import-file-storage'
 import { ensureTireLifecycleTables, recordTireLifecycleEvent } from '@/lib/tire-lifecycle'
 import { syncOneDriveWorkbookAfterChange } from '@/lib/onedrive-excel-sync'
 
@@ -148,6 +149,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'The sheet contains duplicate serial numbers. Each serial number must identify one tire.' }, { status: 400 })
     }
 
+    const sourceArchive = await archiveImportFile({
+      organizationId: user.organizationId || user.organizationSlug || 'primary',
+      userId: user.id,
+      module: 'tire-stock-receipts',
+      fileName: file.name,
+      contentType: file.type,
+      body: bytes,
+    })
     const result = await db.$transaction(async tx => {
       await ensureTireLifecycleTables(tx)
       const existingSerialRows = serials.length ? await tx.tire.findMany({
@@ -255,7 +264,8 @@ export async function POST(request: NextRequest) {
       merged: result.mergedCount,
       updatedExisting: result.updatedExisting,
       legacyDuplicateSerials: result.legacyDuplicateSerials,
-      receipts: result.receiptCount
+      receipts: result.receiptCount,
+      sourceArchive
     }, { status: result.tireCount > 0 ? 201 : 200 })
   } catch (error) {
     console.error('Bulk tire stock receipt failed:', error)
