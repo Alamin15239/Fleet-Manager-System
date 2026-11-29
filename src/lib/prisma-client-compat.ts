@@ -403,7 +403,10 @@ function makeModelDelegate(client: OrmClient, model: string) {
       return attachCounts(row, shaped.postCount)
     },
     async createMany(args: AnyRecord = {}) {
-      const rows = await root.createAll(asArray(args.data).map(transformWriteData))
+      const data = asArray(args.data).map(transformWriteData)
+      const rows = args.skipDuplicates
+        ? await root.createAll(data, { onConflict: 'skip' })
+        : await root.createAll(data)
       return { count: normalizeCount(rows) }
     },
     async update(args: AnyRecord) {
