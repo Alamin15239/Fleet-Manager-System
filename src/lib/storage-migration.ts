@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { deleteOrganizationObject, getOrganizationObject, putOrganizationObject } from '@/lib/object-storage'
+import { extractS3ObjectKeys, isSafeOrganizationObjectKey } from '@/lib/storage-pointer-parser'
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024
 const DATA_URI = /^data:(image\/(?:jpeg|png|gif|webp)|application\/(?:pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document|vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet));base64,([A-Za-z0-9+/]+={0,2})$/i
@@ -265,10 +266,7 @@ export async function verifyOrganizationStorage(client: any, organizationId: str
   const result: StorageVerificationResult = { scanned: 0, verified: 0, missing: 0, failures: [], sources: {} }
   const references: Array<{ source: string; id: string; key: string }> = []
   const add = (source: string, id: string, value: unknown) => {
-    const text = Buffer.isBuffer(value) || value instanceof Uint8Array ? Buffer.from(value).toString('utf8') : typeof value === 'string' ? value : ''
-    const matches = text.match(/s3:\/\/organizations\/[a-zA-Z0-9._/-]+/g) || []
-    for (const pointer of matches) {
-      const key = pointer.slice('s3://'.length)
+    for (const key of extractS3ObjectKeys(value)) {
       references.push({ source, id, key })
       result.sources[source] = (result.sources[source] || 0) + 1
     }
@@ -321,7 +319,7 @@ export async function verifyOrganizationStorage(client: any, organizationId: str
   for (let offset = 0; offset < uniqueKeys.length; offset += 8) {
     await Promise.all(uniqueKeys.slice(offset, offset + 8).map(async key => {
       try {
-        if (!key.startsWith('organizations/' + organizationId + '/')) throw new Error('Pointer belongs to a different organization or has an invalid key')
+        if (!isSafeOrganizationObjectKey(key, organizationId)) throw new Error('Pointer belongs to a different organization or has an invalid storage key')
         const object = await getOrganizationObject(key)
         if (!object.body.length) throw new Error('Object is empty')
         outcomes.set(key, '')
