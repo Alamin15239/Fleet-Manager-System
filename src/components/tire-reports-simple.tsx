@@ -314,7 +314,12 @@ export default function TireReportsSimple() {
 
     const blob = new Blob([csvContent], { type: 'text/csv' })
     const fileName = `tire-summary-${format(new Date(), 'yyyy-MM-dd')}.csv`
-    await persistGeneratedReport({ module: 'tire-report-downloads', fileName, blob })
+    try {
+      await persistGeneratedReport({ module: 'tire-report-downloads', fileName, blob })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not archive the tire summary report')
+      return
+    }
     const url = window.URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
