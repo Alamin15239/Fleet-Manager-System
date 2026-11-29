@@ -129,3 +129,32 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: status === 500 ? 'Could not retrieve tire evidence' : 'Access denied' }, { status, headers: { 'Cache-Control': 'no-store' } })
   }
 }
+
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const user = await requireRolePermission(request, 'tire-management', 'update')
+    const { id } = await params
+    const eventRows = await db.$queryRaw<Array<{ id: string; tireId: string; evidenceUrl: string | null }>>`SELECT "id", "tireId", "evidenceUrl" FROM "tire_lifecycle_events" WHERE "id" = ${id} LIMIT 1`
+    const event = eventRows[0]
+    if (!event) return NextResponse.json({ error: 'Tire event not found' }, { status: 404 })
+    if (!event.evidenceUrl?.startsWith('s3://')) return NextResponse.json({ success: true, removed: false })
+
+    const organizationId = user.organizationId || user.organizationSlug || 'primary'
+    const key = event.evidenceUrl.slice(5)
+    if (!isTireEvidenceObjectKey(key, organizationId, event.tireId)) {
+      return NextResponse.json({ error: 'Tire evidence not found' }, { status: 404 })
+    }
+
+    const updated = await db.$executeRaw`UPDATE "tire_lifecycle_events" SET "evidenceUrl" = NULL WHERE "id" = ${id} AND "evidenceUrl" = ${event.evidenceUrl}`
+    if (updated !== 1) return NextResponse.json({ error: 'Tire event changed before evidence could be removed' }, { status: 409 })
+
+    // The database pointer is cleared first. A failed bucket deletion leaves an
+    // orphaned object for later cleanup, never a database link to a missing file.
+    await deleteOrganizationObject(key).catch(error => console.error('Tire evidence deletion failed:', error))
+    return NextResponse.json({ success: true, removed: true }, { headers: { 'Cache-Control': 'no-store' } })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    const status = ['No token provided', 'Invalid token', 'User not found or inactive'].includes(message) ? 401 : message === 'Insufficient permissions' ? 403 : 500
+    return NextResponse.json({ error: status === 500 ? 'Could not remove tire evidence' : 'Access denied' }, { status, headers: { 'Cache-Control': 'no-store' } })
+  }
+}
