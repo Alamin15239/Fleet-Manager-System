@@ -11,6 +11,9 @@ describe('storage pointer parsing and tenant validation', () => {
     const key = 'organizations/org-a/job-card-attachments/jc-1/file.pdf'
     expect(extractS3ObjectKeys(key)).toEqual([key])
     expect(extractS3ObjectKeys(JSON.stringify({ fileUrl: key }))).toEqual([key])
+    const malformed = 'organizations/org-a/module/file.pdf'
+    expect(extractS3ObjectKeys(malformed)).toEqual([malformed])
+    expect(isSafeOrganizationObjectKey(malformed, 'org-a')).toBe(false)
   })
 
   it('does not silently ignore malformed or non-organization S3 pointers', () => {
