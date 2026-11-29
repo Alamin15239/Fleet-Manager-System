@@ -32,8 +32,8 @@ export async function POST(request: NextRequest) {
   try {
     await requireAuth(request)
     const form = await request.formData()
-    const module = String(form.get('module') || '') as keyof typeof IMPORT_STORAGE_MODULES
-    const resource = IMPORT_STORAGE_MODULES[module]
+    const storageModule = String(form.get('module') || '') as keyof typeof IMPORT_STORAGE_MODULES
+    const resource = IMPORT_STORAGE_MODULES[storageModule]
     if (!resource) return NextResponse.json({ error: 'Unsupported report storage category' }, { status: 400 })
 
     const user = await requireRolePermission(request, resource, 'read')
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
     const archived = await archiveImportFile({
       organizationId: user.organizationId || user.organizationSlug || 'primary',
       userId: user.id,
-      module,
+      module: storageModule,
       fileName: submitted.name,
       contentType,
       body,
