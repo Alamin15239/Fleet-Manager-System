@@ -636,7 +636,7 @@ export default function PurchaseInvoicesPage() {
     setBatchBusy(true)
     try {
       const fileName = `purchase-invoices-${new Date().toISOString().slice(0, 10)}.pdf`
-      await downloadPurchaseInvoicePdf(batchDocumentHtml, fileName, {}, blob => persistGeneratedReport({ module: 'purchase-invoice-report-downloads', fileName, blob }))
+      await downloadPurchaseInvoicePdf(batchDocumentHtml, fileName, {}, async blob => { await persistGeneratedReport({ module: 'purchase-invoice-report-downloads', fileName, blob }) })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to download selected invoices')
     } finally {
