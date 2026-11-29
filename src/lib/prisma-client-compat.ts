@@ -506,6 +506,11 @@ export function makeCompatClient(client: OrmClient): any {
           return client.transaction(async (tx: any) => arg(makeCompatClient(tx)))
         }
       }
+      if (prop === '$queryRawTyped') {
+        return (rowShape: Record<string, string>) =>
+          (strings: TemplateStringsArray, ...values: unknown[]) =>
+            client.query(client.raw.sql(strings, ...values).returnsRow(rowShape).build())
+      }
       if (prop === '$queryRaw') {
         return (strings: TemplateStringsArray, ...values: unknown[]) => client.query(rawTag(client, strings, values))
       }
