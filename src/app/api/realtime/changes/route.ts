@@ -10,10 +10,7 @@ export async function GET(request: NextRequest) {
   try {
     await requireAuth(request)
     const requestDb = await getRequestDatabaseClient()
-    const rows = (await (requestDb as any).$queryRawTyped({
-      version: 'pg/text@1',
-      rowCount: 'pg/int8@1',
-    })`
+    const rows = (await (requestDb as any).$queryRaw`
       SELECT MAX(changed_at)::text AS version, SUM(row_count)::bigint AS "rowCount"
       FROM (
         SELECT MAX("updatedAt") AS changed_at, COUNT(*)::bigint AS row_count FROM "trucks"
