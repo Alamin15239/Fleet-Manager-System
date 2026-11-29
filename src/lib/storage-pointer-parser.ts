@@ -1,0 +1,25 @@
+export function extractS3ObjectKeys(value: unknown): string[] {
+  const text = value instanceof Uint8Array
+    ? Buffer.from(value).toString('utf8')
+    : typeof value === 'string'
+      ? value
+      : ''
+
+  // Capture every s3:// reference, including malformed/non-organization keys.
+  // The verifier must report bad pointers instead of silently overlooking them.
+  return (text.match(/s3:\/\/[^\s"'\x60,}\]]*/g) || [])
+    .map(pointer => pointer.slice('s3://'.length))
+}
+
+export function isSafeOrganizationObjectKey(key: string, organizationId: string): boolean {
+  const segments = key.split('/')
+  return segments.length === 5 &&
+    segments[0] === 'organizations' &&
+    segments[1] === organizationId &&
+    segments.every(segment =>
+      Boolean(segment) &&
+      segment !== '.' &&
+      segment !== '..' &&
+      /^[a-zA-Z0-9._-]+$/.test(segment)
+    )
+}
