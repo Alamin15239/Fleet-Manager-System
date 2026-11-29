@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { apiDelete, apiGet, apiPost } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -57,7 +57,7 @@ export default function StorageIntegrityPage() {
   }
 
 
-  const loadArtifacts = async () => {
+  const loadArtifacts = useCallback(async () => {
     setArchiveLoading(true)
     setError('')
     try {
@@ -70,7 +70,7 @@ export default function StorageIntegrityPage() {
     } finally {
       setArchiveLoading(false)
     }
-  }
+  }, [])
 
   const deleteArtifact = async (artifact: StoredArtifact) => {
     if (!artifact.validPointer || !window.confirm(`Delete archived file "${artifact.title}"?`)) return
@@ -86,7 +86,7 @@ export default function StorageIntegrityPage() {
 
   useEffect(() => {
     void loadArtifacts()
-  }, [])
+  }, [loadArtifacts])
 
   const planned = result?.mode === 'scan' ? Number(result.totals.planned || 0) : 0
   const canMigrate = Boolean(result?.mode === 'scan' && result.success && planned > 0)
