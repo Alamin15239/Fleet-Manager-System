@@ -13,9 +13,9 @@ function importResource(moduleName: unknown) {
 }
 
 function validStoredArtifactPointer(key: string, organizationId: string, storageMeta: any) {
-  const module = importResource(storageMeta?.module)
+  const moduleAccess = importResource(storageMeta?.module)
   const entityId = typeof storageMeta?.entityId === 'string' ? storageMeta.entityId : ''
-  return Boolean(module) &&
+  return Boolean(moduleAccess) &&
     storageMeta?.organizationId === organizationId &&
     entityId.length > 0 &&
     key.split('/').length === 5 &&
