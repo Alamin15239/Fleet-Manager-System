@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     await requireAuth(request)
     const form = await request.formData()
     const storageModule = String(form.get('module') || '') as keyof typeof IMPORT_STORAGE_MODULES
-    const resource = IMPORT_STORAGE_MODULES[storageModule]
+    const resource = Object.prototype.hasOwnProperty.call(IMPORT_STORAGE_MODULES, storageModule) ? IMPORT_STORAGE_MODULES[storageModule] : null
     if (!resource) return NextResponse.json({ error: 'Unsupported report storage category' }, { status: 400 })
 
     const user = resource === 'admin' ? await requireAdmin(request) : await requireRolePermission(request, resource, 'read')
