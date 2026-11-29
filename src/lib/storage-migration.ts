@@ -268,10 +268,12 @@ export type StorageVerificationResult = {
  */
 export async function verifyOrganizationStorage(client: any, organizationId: string): Promise<StorageVerificationResult> {
   const result: StorageVerificationResult = { scanned: 0, verified: 0, missing: 0, failures: [], sources: {} }
-  const references: Array<{ source: string; id: string; key: string }> = []
+  const references: Array<{ source: string; id: string; key: string; hasScheme: boolean }> = []
   const add = (source: string, id: string, value: unknown) => {
+    const text = ArrayBuffer.isView(value) ? Buffer.from(value as Uint8Array).toString('utf8') : typeof value === 'string' ? value : JSON.stringify(value ?? '')
     for (const key of extractS3ObjectKeys(value)) {
-      references.push({ source, id, key })
+      const hasScheme = text.toLowerCase().includes('s3://' + key.toLowerCase())
+      references.push({ source, id, key, hasScheme })
       result.sources[source] = (result.sources[source] || 0) + 1
     }
   }
@@ -333,8 +335,11 @@ export async function verifyOrganizationStorage(client: any, organizationId: str
     }))
   }
   for (const reference of references) {
-    const reason = outcomes.get(reference.key)
-    if (reason === '') result.verified++
+    const objectReason = outcomes.get(reference.key)
+    const reason = !reference.hasScheme
+      ? (objectReason && objectReason !== '' ? objectReason + '; database pointer is missing the required s3:// scheme' : 'Database pointer is missing the required s3:// scheme')
+      : objectReason
+    if (reference.hasScheme && reason === '') result.verified++
     else {
       result.missing++
       result.failures.push({ source: reference.source, id: reference.id, key: reference.key, reason: reason || 'Object could not be verified' })
