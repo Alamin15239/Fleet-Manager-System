@@ -22,20 +22,26 @@ export async function GET(request: NextRequest) {
     const where: any = { startedAt: { gte: since } }
     if (domain && domain !== 'all') where.domain = domain
 
-    const [recent, totalToday, liveNow, uniqueVisitors] = await Promise.all([
+    // Headline metrics always describe human traffic. The Include bots
+    // checkbox only changes the activity ledger, not the human KPI cards.
+    const humanWhere = { ...where, isBot: false }
+    const [recent, totalToday, liveNow, uniqueVisitors, pageViewTotals] = await Promise.all([
       (controlDb as any).websiteVisitorSession.findMany({
         where,
         orderBy: { lastSeenAt: 'desc' },
         take: 150,
       }),
       (controlDb as any).websiteVisitorSession.count({
-        where: { ...where, startedAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) } }
+        where: { ...humanWhere, startedAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) } }
       }),
       (controlDb as any).websiteVisitorSession.count({
-        where: { ...where, lastSeenAt: { gte: liveSince }, isBot: false }
+        where: { ...humanWhere, lastSeenAt: { gte: liveSince } }
       }),
       (controlDb as any).websiteVisitorSession.findMany({
-        where, distinct: ['visitorId'], select: { visitorId: true }
+        where: humanWhere, distinct: ['visitorId'], select: { visitorId: true }
+      }),
+      (controlDb as any).websiteVisitorSession.aggregate({
+        where: humanWhere, _sum: { pageViews: true }
       }),
     ])
 
@@ -71,7 +77,7 @@ export async function GET(request: NextRequest) {
       success: true,
       stats: {
         liveNow, totalToday, uniqueVisitors: uniqueVisitors.length,
-        pageViews: humanSessions.reduce((sum: number, session: any) => sum + session.pageViews, 0),
+        pageViews: Number(pageViewTotals?._sum?.pageViews || 0),
       },
       countries: [...countries.entries()].map(([country, count]) => ({ country, count })).sort((a, b) => b.count - a.count).slice(0, 10),
       topPages: [...pages.entries()].map(([page, views]) => ({ page, views })).sort((a, b) => b.views - a.views).slice(0, 10),
