@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import ExcelJS from 'exceljs'
 import { db } from '@/lib/db'
 import { requireRolePermission } from '@/lib/permission-middleware'
+import { archiveImportFile } from '@/lib/import-file-storage'
 import { syncOneDriveWorkbookAfterChange } from '@/lib/onedrive-excel-sync'
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -71,7 +72,8 @@ export async function POST(req: NextRequest) {
     if (!(file instanceof File)) return NextResponse.json({ error: 'Select an Excel workbook.' }, { status: 400 })
     if (file.size > 4 * 1024 * 1024) return NextResponse.json({ error: 'Workbook exceeds 4 MB. Split larger workbooks into smaller imports.' }, { status: 400 })
     if (!/\.xlsx$/i.test(file.name)) return NextResponse.json({ error: 'Upload an .xlsx workbook.' }, { status: 400 })
-    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(await file.arrayBuffer()) as any)
+    const workbookBytes = Buffer.from(await file.arrayBuffer())
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(workbookBytes as any)
     const reg = wb.worksheets.find(x => norm(x.name) === 'register'), its = wb.worksheets.find(x => norm(x.name) === 'items')
     if (!reg || !its) return NextResponse.json({ error: 'Workbook must contain Register and Items sheets.' }, { status: 400 })
     const rh = headers(reg, [['jobno', 'jobnumber'], ['date'], ['truckplateno', 'truckplate', 'vehiclenumber'], ['servicetype'], ['status']]), ih = headers(its, [['jobno', 'jobnumber'], ['type'], ['description', 'descriptionالوصف'], ['qty', 'quantity']])
@@ -141,6 +143,14 @@ export async function POST(req: NextRequest) {
     if (count('INVALID_VEHICLE')) return NextResponse.json({ error: 'Resolve unmatched vehicles before import.', issues: report.filter(x => x.outcome === 'INVALID_VEHICLE') }, { status: 400 })
     const eligible = new Set(report.filter(x => ['READY', 'RENAMED_DUPLICATE', 'REPLACE'].includes(x.outcome)).map(x => x.jobNumber))
     if (!eligible.size) return NextResponse.json({ error: 'No new or updated job cards to import.' }, { status: 409 })
+    const sourceArchive = await archiveImportFile({
+      organizationId: user.organizationId || user.organizationSlug || 'primary',
+      userId: user.id,
+      module: 'job-card-imports',
+      fileName: file.name,
+      contentType: file.type,
+      body: workbookBytes,
+    })
     const result = await db.$transaction(async tx => {
       await tx.$executeRawUnsafe('LOCK TABLE "workshop_job_cards" IN EXCLUSIVE MODE')
       const fresh = await tx.workshopJobCard.findMany({ select: { id: true, jobNumber: true, truckId: true, trailerId: true, status: true, serviceDate: true, serviceType: true, reportedIssue: true, creationSource: true } })
@@ -205,7 +215,7 @@ export async function POST(req: NextRequest) {
       return { imported, updated, removed }
     }, { timeout: 120000 })
     await syncOneDriveWorkbookAfterChange()
-    return NextResponse.json({ message: 'Job Card workbook imported: ' + result.imported + ' new, ' + result.updated + ' updated (existing data replaced)' + (result.removed ? ', ' + result.removed + ' outdated removed' : '') + '.', imported: result.imported, updated: result.updated, removed: result.removed, totalCards: cards.length })
+    return NextResponse.json({ message: 'Job Card workbook imported: ' + result.imported + ' new, ' + result.updated + ' updated (existing data replaced)' + (result.removed ? ', ' + result.removed + ' outdated removed' : '') + '.', imported: result.imported, updated: result.updated, removed: result.removed, totalCards: cards.length, sourceArchive })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Import failed'
     const status = ['No token provided', 'Invalid token'].includes(msg) ? 401 : msg === 'Insufficient permissions' ? 403 : msg.includes('Workbook') || msg.includes('Upload') ? 400 : 500
