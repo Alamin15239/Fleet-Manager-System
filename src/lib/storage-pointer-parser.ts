@@ -1,6 +1,6 @@
 export function extractS3ObjectKeys(value: unknown): string[] {
-  const text = value instanceof Uint8Array
-    ? Buffer.from(value).toString('utf8')
+  const text = ArrayBuffer.isView(value)
+    ? Buffer.from(value as Uint8Array).toString('utf8')
     : typeof value === 'string'
       ? value
       : ''
