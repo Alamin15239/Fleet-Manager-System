@@ -35,6 +35,7 @@ import {
 import { apiGet } from '@/lib/api'
 import { isTireIncludedInAnalytics } from '@/lib/tire-analytics'
 import { rowsToCsv } from '@/lib/csv-export'
+import { persistGeneratedReport } from '@/lib/generated-report-storage'
 
 interface AnalyticsData {
   summary: {
@@ -184,10 +185,12 @@ export default function TireReports() {
       const csvContent = rowsToCsv(rows)
 
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' })
+      const fileName = `tire-analytics-detailed-${new Date().toISOString().split('T')[0]}.csv`
+      await persistGeneratedReport({ module: 'tire-report-downloads', fileName, blob })
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `tire-analytics-detailed-${new Date().toISOString().split('T')[0]}.csv`
+      a.download = fileName
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
