@@ -481,7 +481,7 @@ export async function withOrganization<T>(organization: OrganizationRecord, oper
   return databaseScope.run({ organizationId: organization.id, client }, operation)
 }
 
-async function getRequestDatabaseClient(): Promise<PrismaClient> {
+export async function getRequestDatabaseClient(): Promise<PrismaClient> {
   const scoped = databaseScope.getStore()
   if (scoped) return scoped.client
 
