@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAuth } from '@/lib/auth'
 import { requireRolePermission } from '@/lib/permission-middleware'
 import { archiveImportFile, IMPORT_STORAGE_MODULES } from '@/lib/import-file-storage'
 
@@ -29,6 +30,7 @@ function hasValidSignature(bytes: Buffer, contentType: string) {
 
 export async function POST(request: NextRequest) {
   try {
+    await requireAuth(request)
     const form = await request.formData()
     const module = String(form.get('module') || '') as keyof typeof IMPORT_STORAGE_MODULES
     const resource = IMPORT_STORAGE_MODULES[module]
