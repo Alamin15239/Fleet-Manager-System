@@ -23,6 +23,10 @@ type StorageResult = {
     failures: Array<{ type?: string; source?: string; id: string; key?: string; reason: string }>
     remaining?: Record<string, number>
     sources?: Record<string, number>
+    listedObjects?: number
+    orphaned?: number
+    orphanKeys?: string[]
+    listingError?: string
   }>
   note?: string
 }
@@ -136,10 +140,12 @@ export default function StorageIntegrityPage() {
               <section key={organization.organization} className="space-y-2 rounded-lg border p-3">
                 <h2 className="font-semibold">{organization.organization}</h2>
                 <div className="text-sm text-muted-foreground">
-                  Scanned {organization.scanned} · Planned {organization.planned ?? 0} · Migrated {organization.migrated ?? 0} · Verified {organization.verified ?? 0} · Missing {organization.missing ?? 0} · Failed {organization.failed ?? 0}
+                  Scanned {organization.scanned} · Planned {organization.planned ?? 0} · Migrated {organization.migrated ?? 0} · Verified {organization.verified ?? 0} · Missing {organization.missing ?? 0} · Failed {organization.failed ?? 0} · Bucket objects {organization.listedObjects ?? 'not listed'} · Unreferenced {organization.orphaned ?? 'not checked'}
                 </div>
                 {organization.sources && <pre className="overflow-x-auto rounded bg-muted p-3 text-xs">{JSON.stringify(organization.sources, null, 2)}</pre>}
                 {organization.remaining && <pre className="overflow-x-auto rounded bg-muted p-3 text-xs">{JSON.stringify(organization.remaining, null, 2)}</pre>}
+                {organization.listingError && <p className="text-xs text-amber-700">Bucket inventory listing unavailable: {organization.listingError}</p>}
+                {(organization.orphanKeys?.length || 0) > 0 && <pre className="overflow-x-auto rounded bg-amber-500/5 p-3 text-xs">Unreferenced bucket objects (first 100): {JSON.stringify(organization.orphanKeys, null, 2)}</pre>}
                 {organization.failures.length > 0 && <pre className="overflow-x-auto rounded bg-destructive/5 p-3 text-xs text-destructive">{JSON.stringify(organization.failures, null, 2)}</pre>}
               </section>
             ))}
