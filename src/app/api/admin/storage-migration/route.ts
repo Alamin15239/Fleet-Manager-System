@@ -19,7 +19,27 @@ export async function POST(request: NextRequest) {
     const organizations = await controlDb.organization.findMany({ where: { status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } }) as OrganizationRecord[]
     if (!organizations.some(item => item.id === primary.id)) organizations.unshift(primary)
 
-    const results = []
+    type OrganizationMigrationResult = {
+      organization: string
+      scanned: number
+      planned?: number
+      migrated?: number
+      skipped?: number
+      failed?: number
+      verified?: number
+      missing?: number
+      failures: Array<{
+        type?: string
+        source?: string
+        id: string
+        key?: string
+        reason: string
+      }>
+      remaining?: Record<string, number>
+      sources?: Record<string, number>
+    }
+
+    const results: OrganizationMigrationResult[] = []
     for (const organization of organizations) {
       let migrationDb: ReturnType<typeof createStorageMigrationDatabase> | undefined
       try {
@@ -37,15 +57,60 @@ export async function POST(request: NextRequest) {
           : await migrateOrganizationStorage(migrationDb, organization.id || organization.slug, execute)
         results.push({ organization: organization.slug, ...result })
       } catch (error) {
-        results.push({ organization: organization.slug, scanned: 0, planned: 0, migrated: 0, skipped: 0, failed: 1, failures: [{ type: 'organization-database', id: organization.id, reason: error instanceof Error ? error.message.slice(0, 200) : 'Database unavailable' }], remaining: {} })
+        results.push({
+          organization: organization.slug,
+          scanned: 0,
+          planned: 0,
+          migrated: 0,
+          skipped: 0,
+          failed: 1,
+          failures: [{
+            type: 'organization-database',
+            id: organization.id,
+            reason: error instanceof Error ? error.message.slice(0, 200) : 'Database unavailable',
+          }],
+          remaining: {},
+        })
       } finally {
         if (migrationDb) await migrationDb.close().catch(() => undefined)
       }
     }
+
     const totals = body.verify === true
-      ? results.reduce((sum, item) => ({ scanned: sum.scanned + (item.scanned || 0), verified: sum.verified + (item.verified || 0), missing: sum.missing + (item.missing || 0), failed: sum.failed + (item.failed || 0) }), { scanned: 0, verified: 0, missing: 0, failed: 0 })
-      : results.reduce((sum, item) => ({ scanned: sum.scanned + item.scanned, planned: sum.planned + item.planned, migrated: sum.migrated + item.migrated, skipped: sum.skipped + item.skipped, failed: sum.failed + item.failed }), { scanned: 0, planned: 0, migrated: 0, skipped: 0, failed: 0 })
-    return NextResponse.json({ success: body.verify === true ? totals.failed === 0 && totals.missing === 0 : totals.failed === 0, mode: body.verify === true ? 'verify' : execute ? 'migrate' : 'scan', totals, organizations: results, note: body.verify === true ? 'Read-only object verification. No database rows or storage objects were modified.' : 'Run scan first. Execute only after confirming the planned records. Repeat until every remaining counter is zero.' }, { headers: { 'Cache-Control': 'no-store' } })
+      ? results.reduce((sum, item) => ({
+          scanned: sum.scanned + item.scanned,
+          verified: sum.verified + (item.verified ?? 0),
+          missing: sum.missing + (item.missing ?? 0),
+          failed: sum.failed + (item.failed ?? 0),
+        }), { scanned: 0, verified: 0, missing: 0, failed: 0 })
+      : results.reduce((sum, item) => ({
+          scanned: sum.scanned + item.scanned,
+          planned: sum.planned + (item.planned ?? 0),
+          migrated: sum.migrated + (item.migrated ?? 0),
+          skipped: sum.skipped + (item.skipped ?? 0),
+          failed: sum.failed + (item.failed ?? 0),
+        }), { scanned: 0, planned: 0, migrated: 0, skipped: 0, failed: 0 })
+
+    const success = body.verify === true
+      ? results.every(item =>
+          (item.failed ?? 0) === 0 &&
+          (item.missing ?? 0) === 0 &&
+          item.failures.length === 0
+        )
+      : results.every(item =>
+          (item.failed ?? 0) === 0 &&
+          item.failures.length === 0
+        )
+
+    return NextResponse.json({
+      success,
+      mode: body.verify === true ? 'verify' : execute ? 'migrate' : 'scan',
+      totals,
+      organizations: results,
+      note: body.verify === true
+        ? 'Read-only object verification. No database rows or storage objects were modified.'
+        : 'Run scan first. Execute only after confirming the planned records. Repeat until every remaining counter is zero.',
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
     const status = ['No token provided', 'Invalid token'].includes(message) ? 401 : message === 'Insufficient permissions' ? 403 : 503
