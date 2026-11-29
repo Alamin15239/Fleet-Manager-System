@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { assertDatabaseRuntimeSupported } from '@/lib/cloudflare-request-context'
 import postgres from '@prisma/orm-postgres/runtime'
 import { contractFromJson } from '@prisma/orm-postgres/static'
 import jwt from 'jsonwebtoken'
@@ -58,6 +59,7 @@ function getPlatformClient(): unknown | null {
 
 let fallbackPrimaryClient: unknown
 function getPrimaryOrmClient(): unknown {
+  assertDatabaseRuntimeSupported()
   const platform = getPlatformClient()
   if (platform) return platform
   if (!fallbackPrimaryClient) {
@@ -113,6 +115,7 @@ function getEncryptionKey(): Buffer {
 
 /** Build the compatibility client for an arbitrary Postgres connection string. */
 export function createPrismaClientForUrl(url: string): PrismaClient {
+  assertDatabaseRuntimeSupported()
   return makeCompatClient(postgres({ contract: makeContract(), url }))
 }
 
@@ -454,6 +457,7 @@ export async function getRequestOrganization(): Promise<OrganizationRecord> {
 }
 
 export async function getOrganizationPrismaClient(organization: OrganizationRecord): Promise<PrismaClient> {
+  assertDatabaseRuntimeSupported()
   if (organization.status !== 'ACTIVE') throw new Error('Organization is not ready')
   if (organization.isPrimary) return controlDb
   if (!organization.encryptedDatabaseUrl) throw new Error('Organization database is not configured')
