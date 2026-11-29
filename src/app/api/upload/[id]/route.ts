@@ -18,6 +18,7 @@ function validImportPointer(key: string, organizationId: string, storageMeta: an
   return Boolean(module) &&
     storageMeta?.organizationId === organizationId &&
     entityId.length > 0 &&
+    key.split('/').length === 5 &&
     isOrganizationObjectKey(key, organizationId) &&
     key.startsWith(`organizations/${organizationId}/${storageMeta.module}/${entityId}/`)
 }
