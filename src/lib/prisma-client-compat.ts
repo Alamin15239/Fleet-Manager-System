@@ -484,9 +484,206 @@ function rawTag(client: OrmClient, strings: TemplateStringsArray, values: unknow
   return client.raw.sql(strings, ...values)
 }
 
-function rawUnsafe(strings: string, values: unknown[]) {
-  const cooked = Object.assign([strings], { raw: [strings] })
-  return (client: OrmClient) => client.raw.sql(cooked as unknown as TemplateStringsArray, ...values)
+/**
+ * Convert Prisma's numbered PostgreSQL placeholders ($1, $2, ...) into the
+ * positional interpolations expected by Prisma 8's raw SQL template tag.
+ *
+ * The scanner deliberately ignores placeholders inside quoted strings,
+ * quoted identifiers, comments, and PostgreSQL dollar-quoted function bodies.
+ * Values are always passed as bound parameters; they are never concatenated
+ * into SQL text.
+ */
+export function toUnsafeSqlTemplate(sql: string, values: unknown[]): {
+  strings: TemplateStringsArray
+  values: unknown[]
+} {
+  const segments: string[] = []
+  const parameters: unknown[] = []
+  let current = ''
+  let index = 0
+  let state: 'normal' | 'single' | 'double' | 'line-comment' | 'block-comment' = 'normal'
+  let blockDepth = 0
+  let dollarQuote: string | null = null
+
+  while (index < sql.length) {
+    if (dollarQuote) {
+      if (sql.startsWith(dollarQuote, index)) {
+        current += dollarQuote
+        index += dollarQuote.length
+        dollarQuote = null
+      } else {
+        current += sql[index++]
+      }
+      continue
+    }
+
+    const char = sql[index]
+    const next = sql[index + 1]
+
+    if (state === 'single') {
+      current += char
+      index++
+      if (char === '\\\\' && index < sql.length) {
+        current += sql[index++]
+      } else if (char === "'" && next === "'") {
+        current += next
+        index++
+      } else if (char === "'") {
+        state = 'normal'
+      }
+      continue
+    }
+
+    if (state === 'double') {
+      current += char
+      index++
+      if (char === '"' && next === '"') {
+        current += next
+        index++
+      } else if (char === '"') {
+        state = 'normal'
+      }
+      continue
+    }
+
+    if (state === 'line-comment') {
+      current += char
+      index++
+      if (char === '\\n') state = 'normal'
+      continue
+    }
+
+    if (state === 'block-comment') {
+      if (char === '/' && next === '*') {
+        current += '/*'
+        index += 2
+        blockDepth++
+      } else if (char === '*' && next === '/') {
+        current += '*/'
+        index += 2
+        blockDepth--
+        if (blockDepth === 0) state = 'normal'
+      } else {
+        current += char
+        index++
+      }
+      continue
+    }
+
+    if (char === "'") {
+      state = 'single'
+      current += char
+      index++
+      continue
+    }
+    if (char === '"') {
+      state = 'double'
+      current += char
+      index++
+      continue
+    }
+    if (char === '-' && next === '-') {
+      state = 'line-comment'
+      current += '--'
+      index += 2
+      continue
+    }
+    if (char === '/' && next === '*') {
+      state = 'block-comment'
+      blockDepth = 1
+      current += '/*'
+      index += 2
+      continue
+    }
+
+    if (char === '
+
+/**
+ * Wrap a Prisma 8 client so it answers the Prisma ORM 6 delegate API that the
+ * application uses (`db.<model>.<method>()`, `$transaction`, `$queryRawUnsafe`, ...).
+ */
+export function makeCompatClient(client: OrmClient): any {
+  const delegateCache = new Map<string, any>()
+  return new Proxy({} as AnyRecord, {
+    get(_target, prop) {
+      if (typeof prop !== 'string' || prop === 'then') return undefined
+      if (prop === '$transaction') {
+        return (arg: any) => {
+          if (typeof arg !== 'function') {
+            throw new Error('Sequential $transaction arrays are not supported by the Prisma 8 compatibility layer')
+          }
+          return client.transaction(async (tx: any) => arg(makeCompatClient(tx)))
+        }
+      }
+      if (prop === '$queryRawTyped') {
+        return (rowShape: Record<string, string>) =>
+          (strings: TemplateStringsArray, ...values: unknown[]) =>
+            client.query(client.raw.sql(strings, ...values).returnsRow(rowShape).build())
+      }
+      if (prop === '$queryRaw') {
+        return (strings: TemplateStringsArray, ...values: unknown[]) => client.query(rawTag(client, strings, values))
+      }
+      if (prop === '$queryRawUnsafe') {
+        return (sql: string, ...values: unknown[]) => client.query(rawUnsafe(sql, values)(client))
+      }
+      if (prop === '$executeRaw') {
+        return async (strings: TemplateStringsArray, ...values: unknown[]) =>
+          normalizeCount(await client.execute(rawTag(client, strings, values)))
+      }
+      if (prop === '$executeRawUnsafe') {
+        return async (sql: string, ...values: unknown[]) =>
+          normalizeCount(await client.execute(rawUnsafe(sql, values)(client)))
+      }
+      if (prop === '$connect') return () => Promise.resolve()
+      if (prop === '$disconnect') return () => (typeof client.$disconnect === 'function' ? client.$disconnect() : Promise.resolve())
+      if (prop === '$on') return () => undefined
+      if (!delegateCache.has(prop)) delegateCache.set(prop, makeModelDelegate(client, prop))
+      return delegateCache.get(prop)
+    },
+    has() {
+      return true
+    },
+  })
+}
+) {
+      const dollarDelimiter = sql.slice(index).match(/^\\$(?:[A-Za-z_][A-Za-z0-9_]*)?\\$/)?.[0]
+      if (dollarDelimiter) {
+        dollarQuote = dollarDelimiter
+        current += dollarDelimiter
+        index += dollarDelimiter.length
+        continue
+      }
+
+      const placeholder = sql.slice(index).match(/^\\$(\\d+)/)?.[1]
+      if (placeholder) {
+        const parameterIndex = Number(placeholder)
+        if (parameterIndex < 1 || parameterIndex > values.length) {
+          throw new Error(`Raw SQL placeholder ${placeholder} has no matching parameter value`)
+        }
+        segments.push(current)
+        current = ''
+        parameters.push(values[parameterIndex - 1])
+        index += placeholder.length + 1
+        continue
+      }
+    }
+
+    current += char
+    index++
+  }
+
+  segments.push(current)
+  if (parameters.length === 0 && values.length > 0) {
+    throw new Error('Raw SQL values were provided, but the query contains no PostgreSQL parameter placeholders')
+  }
+
+  const strings = Object.assign(segments, { raw: segments.slice() }) as unknown as TemplateStringsArray
+  return { strings, values: parameters }
+}
+
+function rawUnsafe(sql: string, values: unknown[]) {
+  const template = toUnsafeSqlTemplate(sql, values)
+  return (client: OrmClient) => client.raw.sql(template.strings, ...template.values)
 }
 
 /**
