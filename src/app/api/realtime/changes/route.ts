@@ -9,8 +9,11 @@ export const revalidate = 0
 export async function GET(request: NextRequest) {
   try {
     await requireAuth(request)
-    const rows = await db.$queryRaw<Array<{ version: Date | null; rowCount: bigint | number }>>`
-      SELECT MAX(changed_at) AS version, SUM(row_count)::bigint AS "rowCount"
+    const rows = await (db as any).$queryRawTyped<Array<{ version: string | null; rowCount: bigint | number }>>({
+      version: 'pg/text@1',
+      rowCount: 'pg/int8@1',
+    })`
+      SELECT MAX(changed_at)::text AS version, SUM(row_count)::bigint AS "rowCount"
       FROM (
         SELECT MAX("updatedAt") AS changed_at, COUNT(*)::bigint AS row_count FROM "trucks"
         UNION ALL SELECT MAX("updatedAt"), COUNT(*)::bigint FROM "trailers"
