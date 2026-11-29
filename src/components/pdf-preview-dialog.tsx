@@ -1,10 +1,11 @@
 'use client'
 
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { Download, LoaderCircle, Printer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { LocalizedText } from '@/components/localized-text'
+import { toast } from '@/lib/localized-toast'
 
 type PdfPreviewDialogProps = {
   open: boolean
@@ -15,6 +16,7 @@ type PdfPreviewDialogProps = {
   error?: string | null
   downloadName?: string
   downloadLabel?: string
+  onDownload?: () => Promise<void> | void
 }
 
 export function PdfPreviewDialog({
@@ -26,17 +28,27 @@ export function PdfPreviewDialog({
   error = null,
   downloadName,
   downloadLabel = 'Download PDF',
+  onDownload,
 }: PdfPreviewDialogProps) {
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const [downloadBusy, setDownloadBusy] = useState(false)
 
-  const download = () => {
-    if (!url || !downloadName) return
-    const link = document.createElement('a')
-    link.href = url
-    link.download = downloadName
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
+  const download = async () => {
+    if (!url || !downloadName || downloadBusy) return
+    setDownloadBusy(true)
+    try {
+      await onDownload?.()
+      const link = document.createElement('a')
+      link.href = url
+      link.download = downloadName
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not save the PDF to shared storage')
+    } finally {
+      setDownloadBusy(false)
+    }
   }
 
   return (
@@ -49,7 +61,7 @@ export function PdfPreviewDialog({
           <DialogTitle className="truncate">{title}</DialogTitle>
           <div className="flex shrink-0 items-center gap-2">
             {url && <Button type="button" size="sm" variant="outline" onClick={() => frameRef.current?.contentWindow?.print()}><Printer className="me-2 h-4 w-4" /><LocalizedText>Print</LocalizedText></Button>}
-            {url && downloadName && <Button type="button" size="sm" variant="outline" onClick={download}><Download className="me-2 h-4 w-4" /><LocalizedText>{downloadLabel}</LocalizedText></Button>}
+            {url && downloadName && <Button type="button" size="sm" variant="outline" onClick={() => void download()} disabled={downloadBusy}><Download className="me-2 h-4 w-4" /><LocalizedText>{downloadLabel}</LocalizedText></Button>}
             <Button type="button" size="sm" variant="ghost" onClick={() => onOpenChange(false)}><LocalizedText>Close</LocalizedText></Button>
           </div>
         </DialogHeader>
