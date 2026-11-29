@@ -178,6 +178,9 @@ export async function POST(request: NextRequest) {
 
     // Store embedded truck images in private organization-scoped object storage.
     let imageValue: string | null | undefined = body.image
+    if (typeof body.image === 'string' && body.image.startsWith('s3://')) {
+      return NextResponse.json({ error: 'Truck images must be uploaded through the shared storage service' }, { status: 400 })
+    }
     if (typeof body.image === 'string' && body.image.startsWith('data:')) {
       const storedImage = await putOrganizationImageDataUri({
         organizationId: user.organizationId || user.organizationSlug || 'primary',
