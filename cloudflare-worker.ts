@@ -2,6 +2,7 @@
 // @ts-ignore generated build artifact
 import openNextWorker from "./.open-next/worker.js";
 import { getCloudflareCronRoute, isCloudflareCronEnabled } from "./src/lib/cloudflare-cron";
+import { runInCloudflareWorkerRequest } from "./src/lib/cloudflare-request-context";
 
 type PreviewEnv = {
   CRON_SECRET?: string;
@@ -46,7 +47,7 @@ async function dispatchCron(
     method: "GET",
     headers: { authorization: "Bearer " + env.CRON_SECRET },
   });
-  const response = await handler.fetch(request, env, ctx);
+  const response = await runInCloudflareWorkerRequest(() => handler.fetch(request, env, ctx));
   if (!response.ok) {
     console.error("Cron route failed:", path, response.status);
     throw new Error("Cron route returned HTTP " + response.status);
@@ -55,7 +56,7 @@ async function dispatchCron(
 
 export default {
   fetch(request: Request, env: PreviewEnv, ctx: WorkerContext) {
-    return handler.fetch(request, env, ctx);
+    return runInCloudflareWorkerRequest(() => handler.fetch(request, env, ctx));
   },
 
   scheduled(controller: ScheduledController, env: PreviewEnv, ctx: WorkerContext) {
