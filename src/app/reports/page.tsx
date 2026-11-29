@@ -16,6 +16,7 @@ import { toast } from '@/lib/localized-toast'
 import { formatCurrency } from '@/lib/currency'
 import { apiGet } from '@/lib/api'
 import { createMaintenancePdf, createMaintenanceWorkbook } from '@/lib/maintenance-report-export'
+import { persistGeneratedReport } from '@/lib/generated-report-storage'
 import { usePermissions } from '@/contexts/permissions-context'
 import { PdfPreviewDialog } from '@/components/pdf-preview-dialog'
 
@@ -336,7 +337,7 @@ export default function ReportsPage() {
       
       if (format === 'pdf') {
         const blob = await createMaintenancePdf(filteredMaintenance, `${startDate || 'All time'} to ${endDate || 'Current'}`)
-        downloadBlob(blob, `maintenance-report-${new Date().toISOString().slice(0, 10)}.pdf`)
+        await downloadBlob(blob, `maintenance-report-${new Date().toISOString().slice(0, 10)}.pdf`)
       } else {
         await exportMaintenanceExcel(filteredMaintenance)
       }
@@ -349,7 +350,8 @@ export default function ReportsPage() {
     }
   }
 
-  const downloadBlob = (blob: Blob, filename: string) => {
+  const downloadBlob = async (blob: Blob, filename: string) => {
+    await persistGeneratedReport({ module: 'maintenance-report-downloads', fileName: filename, blob })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -362,7 +364,7 @@ export default function ReportsPage() {
 
   const exportMaintenanceExcel = async (data: MaintenanceRecord[]) => {
     const workbook = await createMaintenanceWorkbook(data)
-    downloadBlob(workbook, `maintenance-report-${new Date().toISOString().slice(0, 10)}.xlsx`)
+    await downloadBlob(workbook, `maintenance-report-${new Date().toISOString().slice(0, 10)}.xlsx`)
   }
 
   useEffect(() => {
