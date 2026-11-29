@@ -44,12 +44,13 @@ export async function POST(request: NextRequest) {
     if (submitted.size > MAX_REPORT_BYTES) {
       return NextResponse.json({ error: 'Generated reports must be 25 MB or smaller' }, { status: 413 })
     }
-    if (!allowedTypes.has(submitted.type)) {
+    const contentType = submitted.type.split(';', 1)[0].trim().toLowerCase()
+    if (!allowedTypes.has(contentType)) {
       return NextResponse.json({ error: 'Unsupported report format' }, { status: 415 })
     }
 
     const body = Buffer.from(await submitted.arrayBuffer())
-    if (!hasValidSignature(body, submitted.type)) {
+    if (!hasValidSignature(body, contentType)) {
       return NextResponse.json({ error: 'Report content does not match its declared file type' }, { status: 415 })
     }
 
@@ -58,7 +59,7 @@ export async function POST(request: NextRequest) {
       userId: user.id,
       module,
       fileName: submitted.name,
-      contentType: submitted.type,
+      contentType,
       body,
       documentType: 'report',
       category: 'generated-report',
