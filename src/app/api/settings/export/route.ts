@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/auth'
 import { db } from '@/lib/db'
+import { archiveImportFile } from '@/lib/import-file-storage'
 
 export const runtime = 'nodejs'
 
 export async function GET(request: NextRequest) {
   try {
-    await requireAdmin(request)
+    const administrator = await requireAdmin(request)
     const settings = await db.settings.findFirst({
       orderBy: { updatedAt: 'desc' },
       select: {
@@ -32,10 +33,24 @@ export async function GET(request: NextRequest) {
     })
 
     const date = new Date().toISOString().slice(0, 10)
-    return new NextResponse(JSON.stringify({ format: 'fleet-manager-settings', exportedAt: new Date().toISOString(), settings }, null, 2), {
+    const fileName = `fleet-settings-${date}.json`
+    const payload = JSON.stringify({ format: 'fleet-manager-settings', exportedAt: new Date().toISOString(), settings }, null, 2)
+    const archived = await archiveImportFile({
+      organizationId: administrator.organizationId || administrator.organizationSlug || 'primary',
+      userId: administrator.id,
+      module: 'admin-settings-exports',
+      fileName,
+      contentType: 'application/json',
+      body: Buffer.from(payload),
+      documentType: 'report',
+      category: 'generated-report',
+    })
+    return new NextResponse(payload, {
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'Content-Disposition': `attachment; filename="fleet-settings-${date}.json"`,
+        'Content-Disposition': `attachment; filename="${fileName}"`,
+        'X-Storage-Url': archived.url,
+        'X-Storage-Id': archived.id,
         'Cache-Control': 'no-store, max-age=0',
       },
     })
