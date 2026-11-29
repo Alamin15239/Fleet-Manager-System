@@ -3,39 +3,72 @@ import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/auth'
 import { requireRolePermission } from '@/lib/permission-middleware'
 import { deleteOrganizationObject, getOrganizationObject, isOrganizationObjectKey } from '@/lib/object-storage'
+import { IMPORT_STORAGE_MODULES } from '@/lib/import-file-storage'
 
 export const runtime = 'nodejs'
+
+function importResource(module: unknown) {
+  if (typeof module !== 'string') return null
+  return IMPORT_STORAGE_MODULES[module as keyof typeof IMPORT_STORAGE_MODULES] || null
+}
+
+function validImportPointer(key: string, organizationId: string, storageMeta: any) {
+  const module = importResource(storageMeta?.module)
+  const entityId = typeof storageMeta?.entityId === 'string' ? storageMeta.entityId : ''
+  return Boolean(module) &&
+    storageMeta?.organizationId === organizationId &&
+    entityId.length > 0 &&
+    isOrganizationObjectKey(key, organizationId) &&
+    key.startsWith(`organizations/${organizationId}/${storageMeta.module}/${entityId}/`)
+}
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireAuth(request)
     const { id } = await params
     const document = await db.document.findUnique({ where: { id }, select: { type: true, fileUrl: true, title: true, editorState: true } })
-    if (!document || !['truck', 'maintenance', 'purchase-invoice'].includes(document.type) || !document.fileUrl?.startsWith('s3://')) return NextResponse.json({ error: 'File not found' }, { status: 404 })
-    const resource = document.type === 'truck' ? 'trucks' : document.type === 'purchase-invoice' ? 'purchase-invoices' : 'maintenance'
-    await requireRolePermission(request, resource, 'read')
-    const key = document.fileUrl.slice(5)
-    const storageMeta = (document.editorState as any)?.storage
-    const expectedOrganizationId = user.organizationId || user.organizationSlug || 'primary'
-    if (!isOrganizationObjectKey(key, expectedOrganizationId) || storageMeta?.organizationId !== expectedOrganizationId || storageMeta?.entityId == null || storageMeta?.module !== (document.type === 'truck' ? 'truck-documents' : document.type === 'purchase-invoice' ? 'purchase-invoice-documents' : 'maintenance-documents')) {
+    const isImport = document?.type === 'import'
+    if (!document || (!isImport && !['truck', 'maintenance', 'purchase-invoice'].includes(document.type)) || !document.fileUrl?.startsWith('s3://')) {
       return NextResponse.json({ error: 'File not found' }, { status: 404 })
     }
-    const parentExists = document.type === 'purchase-invoice'
-      ? Boolean(await db.purchaseInvoice.findUnique({ where: { id: String(storageMeta.entityId) }, select: { id: true } }))
-      : document.type === 'truck'
-        ? Boolean(await db.truck.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } }))
-        : Boolean(
-          (await db.maintenanceRecord.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } })) ||
-          (await db.trailerMaintenanceRecord.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } })) ||
-          (await db.workshopJobCard.findFirst({ where: { id: String(storageMeta.entityId) }, select: { id: true } }))
-        )
+
+    const storageMeta = (document.editorState as any)?.storage
+    const resource = isImport
+      ? importResource(storageMeta?.module)
+      : document.type === 'truck' ? 'trucks' : document.type === 'purchase-invoice' ? 'purchase-invoices' : 'maintenance'
+    if (!resource) return NextResponse.json({ error: 'File not found' }, { status: 404 })
+    await requireRolePermission(request, resource, 'read')
+
+    const key = document.fileUrl.slice(5)
+    const expectedOrganizationId = user.organizationId || user.organizationSlug || 'primary'
+    const validPointer = isImport
+      ? validImportPointer(key, expectedOrganizationId, storageMeta)
+      : isOrganizationObjectKey(key, expectedOrganizationId) &&
+        storageMeta?.organizationId === expectedOrganizationId &&
+        storageMeta?.entityId != null &&
+        storageMeta?.module === (document.type === 'truck' ? 'truck-documents' : document.type === 'purchase-invoice' ? 'purchase-invoice-documents' : 'maintenance-documents')
+    if (!validPointer) return NextResponse.json({ error: 'File not found' }, { status: 404 })
+
+    const parentExists = isImport
+      ? true
+      : document.type === 'purchase-invoice'
+        ? Boolean(await db.purchaseInvoice.findUnique({ where: { id: String(storageMeta.entityId) }, select: { id: true } }))
+        : document.type === 'truck'
+          ? Boolean(await db.truck.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } }))
+          : Boolean(
+            (await db.maintenanceRecord.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } })) ||
+            (await db.trailerMaintenanceRecord.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } })) ||
+            (await db.workshopJobCard.findFirst({ where: { id: String(storageMeta.entityId) }, select: { id: true } }))
+          )
     if (!parentExists) return NextResponse.json({ error: 'File not found' }, { status: 404 })
+
     const object = await getOrganizationObject(key)
-    const safeName = (document.title || 'download').replace(/[\r\n"\\]/g, '_')
+    const safeName = (storageMeta?.fileName || document.title || 'download').replace(/[\r\n"\\]/g, '_')
+    const disposition = isImport ? 'attachment' : 'inline'
     return new NextResponse(object.body, { headers: {
       'Content-Type': object.contentType,
       'Content-Length': String(object.contentLength),
-      'Content-Disposition': 'inline; filename="' + safeName + '"',
+      'Content-Disposition': disposition + '; filename="' + safeName + '"',
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     } })
@@ -51,25 +84,41 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     const user = await requireAuth(request)
     const { id } = await params
     const document = await db.document.findUnique({ where: { id }, select: { type: true, fileUrl: true, editorState: true } })
-    if (!document || !['truck', 'maintenance', 'purchase-invoice'].includes(document.type) || !document.fileUrl?.startsWith('s3://')) return NextResponse.json({ error: 'File not found or is not stored in object storage' }, { status: 404 })
-    const resource = document.type === 'truck' ? 'trucks' : document.type === 'purchase-invoice' ? 'purchase-invoices' : 'maintenance'
-    await requireRolePermission(request, resource, 'delete')
-    const key = document.fileUrl.slice(5)
-    const storageMeta = (document.editorState as any)?.storage
-    const expectedOrganizationId = user.organizationId || user.organizationSlug || 'primary'
-    if (!isOrganizationObjectKey(key, expectedOrganizationId) || storageMeta?.organizationId !== expectedOrganizationId || storageMeta?.entityId == null || storageMeta?.module !== (document.type === 'truck' ? 'truck-documents' : document.type === 'purchase-invoice' ? 'purchase-invoice-documents' : document.type === 'maintenance' ? 'maintenance-documents' : '')) {
-      return NextResponse.json({ error: 'File not found' }, { status: 404 })
+    const isImport = document?.type === 'import'
+    if (!document || (!isImport && !['truck', 'maintenance', 'purchase-invoice'].includes(document.type)) || !document.fileUrl?.startsWith('s3://')) {
+      return NextResponse.json({ error: 'File not found or is not stored in object storage' }, { status: 404 })
     }
-    const parentExists = document.type === 'purchase-invoice'
-      ? Boolean(await db.purchaseInvoice.findUnique({ where: { id: String(storageMeta.entityId) }, select: { id: true } }))
-      : document.type === 'truck'
-        ? Boolean(await db.truck.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } }))
-        : Boolean(
-          (await db.maintenanceRecord.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } })) ||
-          (await db.trailerMaintenanceRecord.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } })) ||
-          (await db.workshopJobCard.findFirst({ where: { id: String(storageMeta.entityId) }, select: { id: true } }))
-        )
+
+    const storageMeta = (document.editorState as any)?.storage
+    const resource = isImport
+      ? importResource(storageMeta?.module)
+      : document.type === 'truck' ? 'trucks' : document.type === 'purchase-invoice' ? 'purchase-invoices' : 'maintenance'
+    if (!resource) return NextResponse.json({ error: 'File not found' }, { status: 404 })
+    await requireRolePermission(request, resource, 'delete')
+
+    const key = document.fileUrl.slice(5)
+    const expectedOrganizationId = user.organizationId || user.organizationSlug || 'primary'
+    const validPointer = isImport
+      ? validImportPointer(key, expectedOrganizationId, storageMeta)
+      : isOrganizationObjectKey(key, expectedOrganizationId) &&
+        storageMeta?.organizationId === expectedOrganizationId &&
+        storageMeta?.entityId != null &&
+        storageMeta?.module === (document.type === 'truck' ? 'truck-documents' : document.type === 'purchase-invoice' ? 'purchase-invoice-documents' : 'maintenance-documents')
+    if (!validPointer) return NextResponse.json({ error: 'File not found' }, { status: 404 })
+
+    const parentExists = isImport
+      ? true
+      : document.type === 'purchase-invoice'
+        ? Boolean(await db.purchaseInvoice.findUnique({ where: { id: String(storageMeta.entityId) }, select: { id: true } }))
+        : document.type === 'truck'
+          ? Boolean(await db.truck.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } }))
+          : Boolean(
+            (await db.maintenanceRecord.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } })) ||
+            (await db.trailerMaintenanceRecord.findFirst({ where: { id: String(storageMeta.entityId), isDeleted: false }, select: { id: true } })) ||
+            (await db.workshopJobCard.findFirst({ where: { id: String(storageMeta.entityId) }, select: { id: true } }))
+          )
     if (!parentExists) return NextResponse.json({ error: 'File not found' }, { status: 404 })
+
     await db.document.delete({ where: { id } })
     await deleteOrganizationObject(key).catch(error => console.error('Stored upload cleanup failed:', error))
     return NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } })
