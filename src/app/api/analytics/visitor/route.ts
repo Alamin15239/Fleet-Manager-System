@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { randomUUID } from 'node:crypto'
 import { controlDb } from '@/lib/db'
 import { requireAuth } from '@/lib/auth'
 import { parseUserAgent } from '@/lib/device-tracking'
@@ -54,15 +55,6 @@ export async function POST(request: NextRequest) {
     const device = parseUserAgent(userAgent)
     const ipAddress = getIp(request)
     const now = new Date()
-    const existing = await (controlDb as any).websiteVisitorSession.findUnique({
-      where: { sessionId },
-      select: { id: true, pages: true, pageViews: true }
-    })
-    const previousPages = Array.isArray(existing?.pages) ? existing.pages : []
-    const pages = eventType === 'pageview' && previousPages[previousPages.length - 1] !== pagePath
-      ? [...previousPages, { path: pagePath, at: now.toISOString() }].slice(-100)
-      : previousPages
-
     const location = {
       country: headerValue(request, ['x-vercel-ip-country', 'cf-ipcountry']),
       region: headerValue(request, ['x-vercel-ip-country-region', 'x-vercel-ip-region']),
@@ -73,36 +65,71 @@ export async function POST(request: NextRequest) {
     }
     const isBot = /bot|crawler|spider|slurp|headless|preview/i.test(userAgent)
 
-    await (controlDb as any).websiteVisitorSession.upsert({
-      where: { sessionId },
-      create: {
-        visitorId, sessionId, domain, userId, pagePath, pages,
-        referrer: clean(body.referrer, 1000) || null,
-        source: clean(body.source, 200) || null,
-        medium: clean(body.medium, 200) || null,
-        campaign: clean(body.campaign, 200) || null,
-        ipAddress, country: location.country, region: location.region,
-        city: location.city, timezone: location.timezone,
-        latitude: Number.isFinite(location.latitude) ? location.latitude : null,
-        longitude: Number.isFinite(location.longitude) ? location.longitude : null,
-        userAgent, browser: device.browser, os: device.os,
-        deviceType: device.deviceType, startedAt: now, lastSeenAt: now, isIdle,
-        pageViews: eventType === 'pageview' ? 1 : 0, isBot,
-      },
-      update: {
-        userId: userId || undefined,
-        pagePath, pages, ipAddress,
-        country: location.country || undefined,
-        region: location.region || undefined,
-        city: location.city || undefined,
-        timezone: location.timezone || undefined,
-        latitude: Number.isFinite(location.latitude) ? location.latitude : undefined,
-        longitude: Number.isFinite(location.longitude) ? location.longitude : undefined,
-        lastSeenAt: now, endedAt: null, isIdle,
-        pageViews: eventType === 'pageview' && previousPages[previousPages.length - 1] !== pagePath
-          ? { increment: 1 } : undefined,
-      }
-    })
+    // Atomic SQL upsert: the Prisma 8 compatibility layer does not implement
+    // Prisma's { increment: 1 } update operator. The database compares the
+    // last recorded path and increments pageViews exactly once per new path.
+    await (controlDb as any).$executeRawUnsafe(
+      `INSERT INTO "website_visitor_sessions" (
+        "id","visitorId","sessionId","domain","userId","pagePath","pages",
+        "referrer","source","medium","campaign","ipAddress","country","region",
+        "city","timezone","latitude","longitude","userAgent","browser","os",
+        "deviceType","startedAt","lastSeenAt","endedAt","pageViews","isBot","isIdle"
+      ) VALUES (
+        $1,$2,$3,$4,$5,$6,
+        CASE WHEN $7='pageview' THEN jsonb_build_array(jsonb_build_object('path',$6,'at',$8::text)) ELSE '[]'::jsonb END,
+        $9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,
+        $8,$8,NULL,CASE WHEN $7='pageview' THEN 1 ELSE 0 END,$24,$25
+      )
+      ON CONFLICT ("sessionId") DO UPDATE SET
+        "visitorId"=EXCLUDED."visitorId",
+        "domain"=EXCLUDED."domain",
+        "userId"=COALESCE(EXCLUDED."userId","website_visitor_sessions"."userId"),
+        "pagePath"=EXCLUDED."pagePath",
+        "pages"=CASE
+          WHEN $7='pageview' AND COALESCE("website_visitor_sessions"."pages"->-1->>'path','') <> EXCLUDED."pagePath"
+          THEN (
+            SELECT COALESCE(jsonb_agg(p.page ORDER BY p.ordinality),'[]'::jsonb)
+            FROM jsonb_array_elements(
+              "website_visitor_sessions"."pages" ||
+              jsonb_build_array(jsonb_build_object('path',EXCLUDED."pagePath",'at',EXCLUDED."lastSeenAt"::text))
+            ) WITH ORDINALITY AS p(page,ordinality)
+            WHERE p.ordinality > GREATEST(jsonb_array_length(
+              "website_visitor_sessions"."pages" ||
+              jsonb_build_array(jsonb_build_object('path',EXCLUDED."pagePath",'at',EXCLUDED."lastSeenAt"::text))
+            ) - 100,0)
+          )
+          ELSE "website_visitor_sessions"."pages"
+        END,
+        "referrer"=COALESCE(EXCLUDED."referrer","website_visitor_sessions"."referrer"),
+        "source"=COALESCE(EXCLUDED."source","website_visitor_sessions"."source"),
+        "medium"=COALESCE(EXCLUDED."medium","website_visitor_sessions"."medium"),
+        "campaign"=COALESCE(EXCLUDED."campaign","website_visitor_sessions"."campaign"),
+        "ipAddress"=COALESCE(EXCLUDED."ipAddress","website_visitor_sessions"."ipAddress"),
+        "country"=COALESCE(EXCLUDED."country","website_visitor_sessions"."country"),
+        "region"=COALESCE(EXCLUDED."region","website_visitor_sessions"."region"),
+        "city"=COALESCE(EXCLUDED."city","website_visitor_sessions"."city"),
+        "timezone"=COALESCE(EXCLUDED."timezone","website_visitor_sessions"."timezone"),
+        "latitude"=COALESCE(EXCLUDED."latitude","website_visitor_sessions"."latitude"),
+        "longitude"=COALESCE(EXCLUDED."longitude","website_visitor_sessions"."longitude"),
+        "userAgent"=COALESCE(EXCLUDED."userAgent","website_visitor_sessions"."userAgent"),
+        "browser"=COALESCE(EXCLUDED."browser","website_visitor_sessions"."browser"),
+        "os"=COALESCE(EXCLUDED."os","website_visitor_sessions"."os"),
+        "deviceType"=COALESCE(EXCLUDED."deviceType","website_visitor_sessions"."deviceType"),
+        "lastSeenAt"=EXCLUDED."lastSeenAt",
+        "endedAt"=NULL,
+        "pageViews"="website_visitor_sessions"."pageViews" +
+          CASE WHEN $7='pageview' AND COALESCE("website_visitor_sessions"."pages"->-1->>'path','') <> EXCLUDED."pagePath" THEN 1 ELSE 0 END,
+        "isBot"=EXCLUDED."isBot",
+        "isIdle"=EXCLUDED."isIdle"`,
+      `visitor_${randomUUID()}`, visitorId, sessionId, domain, userId, pagePath,
+      eventType, now, clean(body.referrer, 1000) || null,
+      clean(body.source, 200) || null, clean(body.medium, 200) || null,
+      clean(body.campaign, 200) || null, ipAddress, location.country,
+      location.region, location.city, location.timezone,
+      Number.isFinite(location.latitude) ? location.latitude : null,
+      Number.isFinite(location.longitude) ? location.longitude : null,
+      userAgent, device.browser, device.os, device.deviceType, isBot, isIdle
+    )
 
     return NextResponse.json({ success: true }, {
       headers: { 'Cache-Control': 'no-store' }
