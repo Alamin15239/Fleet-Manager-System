@@ -9,7 +9,7 @@ export const revalidate = 0
 export async function GET(request: NextRequest) {
   try {
     await requireAuth(request)
-    const rows = await (db as any).$queryRawTyped<Array<{ version: string | null; rowCount: bigint | number }>>({
+    const rows = (await (db as any).$queryRawTyped({
       version: 'pg/text@1',
       rowCount: 'pg/int8@1',
     })`
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
         UNION ALL SELECT MAX("createdAt"), COUNT(*)::bigint FROM "inventory_transactions"
         UNION ALL SELECT MAX("createdAt"), COUNT(*)::bigint FROM "purchase_journal_entries"
       ) changes
-    `
+    `) as Array<{ version: string | null; rowCount: bigint | number }>
     const version = rows[0]?.version ? new Date(rows[0].version).toISOString() : 'empty'
     return NextResponse.json(
       { version: `${version}:${String(rows[0]?.rowCount ?? 0)}` },
