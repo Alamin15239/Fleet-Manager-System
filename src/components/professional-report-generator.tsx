@@ -34,6 +34,7 @@ import {
 } from 'lucide-react'
 import { format } from 'date-fns'
 import { apiGet } from '@/lib/api'
+import { persistGeneratedReport } from '@/lib/generated-report-storage'
 import { useAuth } from '@/contexts/auth-context'
 import { PdfPreviewDialog } from '@/components/pdf-preview-dialog'
 
@@ -319,6 +320,7 @@ export default function ProfessionalReportGenerator() {
 
       // Create and download file
       const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType })
+      await persistGeneratedReport({ module: 'tire-report-downloads', fileName: filename, blob })
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
