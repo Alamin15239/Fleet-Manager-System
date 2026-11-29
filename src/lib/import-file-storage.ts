@@ -11,6 +11,8 @@ export const IMPORT_STORAGE_MODULES = {
   'maintenance-report-downloads': 'maintenance',
   'purchase-invoice-report-downloads': 'purchase-invoices',
   'job-card-report-downloads': 'maintenance',
+  'admin-log-exports': 'admin',
+  'admin-settings-exports': 'admin',
 } as const
 
 export async function archiveImportFile(input: {
