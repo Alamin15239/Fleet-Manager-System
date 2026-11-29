@@ -19,7 +19,7 @@ describe('toUnsafeSqlTemplate', () => {
       '/* outer $3 /* nested $4 */ still comment */',
       'DO $body$ BEGIN RAISE NOTICE \'$5\'; END $body$;',
       'WHERE id = $2',
-    ].join(' ')
+    ].join('\n')
 
     const result = toUnsafeSqlTemplate(sql, ['first', 'second'])
 
