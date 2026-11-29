@@ -270,7 +270,7 @@ export async function verifyOrganizationStorage(client: any, organizationId: str
   const result: StorageVerificationResult = { scanned: 0, verified: 0, missing: 0, failures: [], sources: {} }
   const references: Array<{ source: string; id: string; key: string; hasScheme: boolean }> = []
   const add = (source: string, id: string, value: unknown) => {
-    const text = ArrayBuffer.isView(value) ? Buffer.from(value as Uint8Array).toString('utf8') : typeof value === 'string' ? value : JSON.stringify(value ?? '')
+    const text = ArrayBuffer.isView(value) ? Buffer.from(value as Uint8Array).toString('utf8') : typeof value === 'string' ? value : (JSON.stringify(value ?? '') || '')
     for (const key of extractS3ObjectKeys(value)) {
       const hasScheme = text.toLowerCase().includes('s3://' + key.toLowerCase())
       references.push({ source, id, key, hasScheme })
