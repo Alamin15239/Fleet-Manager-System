@@ -300,7 +300,7 @@ export async function verifyOrganizationStorage(client: any, organizationId: str
           ? await client.$queryRaw`SELECT "id", "checklist" AS value FROM "workshop_job_cards" WHERE "checklist"::text LIKE ${'%organizations/%'}` as Array<{id:string;value:unknown}>
           : table === 'maintenance_records'
             ? await client.$queryRaw`SELECT "id", "attachments" AS value FROM "maintenance_records" WHERE "attachments"::text LIKE ${'%organizations/%'}` as Array<{id:string;value:unknown}>
-            : await client.$queryRaw`SELECT "id", "attachments" AS value FROM "trailer_maintenance_records" WHERE "attachments"::text LIKE ${'%s3://%'}` as Array<{id:string;value:unknown}>
+            : await client.$queryRaw`SELECT "id", "attachments" AS value FROM "trailer_maintenance_records" WHERE "attachments"::text LIKE ${'%organizations/%'}` as Array<{id:string;value:unknown}>
       for (const row of rows) add(table + '.' + column, row.id, JSON.stringify(row.value))
     } catch (error) {
       if (!(error instanceof Error && /does not exist|relation .* not found/i.test(error.message))) throw error
