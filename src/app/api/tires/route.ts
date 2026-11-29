@@ -19,7 +19,6 @@ export async function GET(request: NextRequest) {
   try {
     // Initialize lifecycle metadata and internal tire IDs for both new and legacy rows.
     await db.$transaction(async tx => ensureTireLifecycleTables(tx))
-    await db.$queryRaw`SELECT 1`
 
     const { searchParams } = new URL(request.url)
     

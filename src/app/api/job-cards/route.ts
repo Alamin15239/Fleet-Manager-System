@@ -41,25 +41,40 @@ export async function GET(request: NextRequest) {
       const hasNoJobCardLines = !Array.isArray(card.items) || card.items.length === 0
       return !(legacyUnknownSource && oilOnlyService && hasNoJobCardLines)
     })
-    const jobCards = trackingView ? visibleCards : visibleCards.map((card: any) => exposePrivateJobCardStoragePointers(card, card.id))
+    // Normalize dates to ISO strings from PostgreSQL so the client never
+    // receives adapter-specific DateTime wrappers.
+    let serviceDateById = new Map<string, string>()
+    try {
+      const dateRows = await db.$queryRawUnsafe<any[]>(`
+        SELECT "id",
+          to_char("serviceDate" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "serviceDateIso"
+        FROM "workshop_job_cards"
+      `)
+      serviceDateById = new Map(dateRows.map((row: any) => [String(row.id), String(row.serviceDateIso)]))
+    } catch (dateError) {
+      console.warn('Job card date normalization unavailable:', dateError)
+    }
+    const normalizedCards = visibleCards.map((card: any) => ({
+      ...card,
+      serviceDate: serviceDateById.get(String(card.id)) || card.serviceDate
+    }))
+    const jobCards = trackingView ? normalizedCards : normalizedCards.map((card: any) => exposePrivateJobCardStoragePointers(card, card.id))
     let activitySummary = {
       oil: { total: 0 }, tires: { total: 0 }, spareParts: { total: 0 }, total: 0
     }
     try {
-      const activityRows = await db.$queryRawUnsafe<any[]>(`
-        SELECT
-          (SELECT COUNT(*) FROM "maintenance_records" WHERE "isDeleted"=false AND "isOilChange"=true)::int AS "oilTotal",
-          (SELECT COUNT(*) FROM "tire_lifecycle_events" WHERE "eventType"<>'RECEIVE')::int AS "tireTotal",
-          (SELECT COUNT(*) FROM "inventory_transactions" WHERE "type"='ISSUE')::int AS "partsTotal"
-      `)
-      const activity = activityRows[0] || {}
-      const oil = { total: Number(activity.oilTotal || 0) }
-      const tires = { total: Number(activity.tireTotal || 0) }
-      const spareParts = { total: Number(activity.partsTotal || 0) }
+      const [oilRows, tireRows, partsRows] = await Promise.all([
+        db.$queryRawUnsafe<any[]>(`SELECT COUNT(*)::int AS "count" FROM "maintenance_records" WHERE "isDeleted"=false AND "isOilChange"=true AND "jobCardId" IS NOT NULL`),
+        db.$queryRawUnsafe<any[]>(`SELECT COUNT(*)::int AS "count" FROM "tire_lifecycle_events" WHERE "eventType"<>'RECEIVE' AND "jobCardId" IS NOT NULL`),
+        db.$queryRawUnsafe<any[]>(`SELECT COUNT(*)::int AS "count" FROM "inventory_transactions" WHERE "type"='ISSUE' AND "jobCardId" IS NOT NULL`)
+      ])
+      const oil = { total: Number(oilRows[0]?.count || 0) }
+      const tires = { total: Number(tireRows[0]?.count || 0) }
+      const spareParts = { total: Number(partsRows[0]?.count || 0) }
       activitySummary = { oil, tires, spareParts, total: oil.total + tires.total + spareParts.total }
     } catch (activityError) {
-      // Optional module counters must never prevent the central Job Card
-      // register from loading. The underlying records remain untouched.
+      // Optional linked-module counters must never prevent the central register
+      // from loading. Underlying activity records remain untouched.
       console.warn('Job card activity summary unavailable:', activityError)
     }
     return NextResponse.json({ jobCards, company: settings, activitySummary })

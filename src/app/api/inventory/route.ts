@@ -33,14 +33,19 @@ export async function GET(request: NextRequest) {
     await requireRolePermission(request, 'maintenance', 'read')
     await ensureInventorySchema()
     const items = await db.$queryRawUnsafe<any[]>(`
-      SELECT i.*, COALESCE(SUM(CASE
-        WHEN t."type" IN ('OPENING','PURCHASE','CUSTOMER_RETURN','ADJUSTMENT_IN') THEN t."quantity"
-        WHEN t."type" IN ('ISSUE','SUPPLIER_RETURN','ADJUSTMENT_OUT') THEN -t."quantity"
-        ELSE 0 END),0)::float AS "stockQty"
+      SELECT i."id", i."name", i."partNumber", i."category", i."unit", i."oilGrade",
+        i."reorderLevel", i."createdAt", i."updatedAt",
+        COALESCE(SUM(CASE
+          WHEN t."type" IN ('OPENING','PURCHASE','CUSTOMER_RETURN','ADJUSTMENT_IN') THEN t."quantity"
+          WHEN t."type" IN ('ISSUE','SUPPLIER_RETURN','ADJUSTMENT_OUT') THEN -t."quantity"
+          ELSE 0 END),0)::float AS "stockQty"
       FROM "inventory_items" i LEFT JOIN "inventory_transactions" t ON t."itemId"=i."id"
       GROUP BY i."id" ORDER BY i."name" ASC`)
     const transactions = await db.$queryRawUnsafe<any[]>(`
-      SELECT t.*, i."name" AS "itemName", i."partNumber", i."unit",
+      SELECT t."id", t."itemId", t."type", t."quantity", t."transactionDate", t."reference",
+        t."vehicleType", t."vehicleId", t."jobCardId", t."unitCost", t."notes",
+        t."createdById", t."createdAt", t."sourceType", t."sourceId",
+        i."name" AS "itemName", i."partNumber", i."unit",
         CASE WHEN LOWER(COALESCE(t."vehicleType",''))='truck' THEN tr."licensePlate"
              WHEN LOWER(COALESCE(t."vehicleType",''))='trailer' THEN tl."number"
              ELSE NULL END AS "vehicleLabel"

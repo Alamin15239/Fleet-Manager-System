@@ -10,46 +10,22 @@ export async function GET(request: NextRequest) {
 
   try {
     await db.$transaction(async tx => ensureTireLifecycleTables(tx))
-    // Use aggregation to get unique values efficiently
+    // Use explicit SQL projections for stable filter loading across the
+    // deployed Prisma adapter versions. These are read-only distinct lookups.
     const [manufacturers, origins, plates, trailers, drivers] = await Promise.all([
-      db.tire.findMany({
-        where: { deletedAt: null },
-        select: { manufacturer: true },
-        distinct: ['manufacturer'],
-        orderBy: { manufacturer: 'asc' }
-      }),
-      db.tire.findMany({
-        where: { deletedAt: null },
-        select: { origin: true },
-        distinct: ['origin'],
-        orderBy: { origin: 'asc' }
-      }),
-      db.tire.findMany({
-        where: { deletedAt: null },
-        select: { plateNumber: true },
-        distinct: ['plateNumber'],
-        orderBy: { plateNumber: 'asc' }
-      }),
-      db.tire.findMany({
-        select: { trailerNumber: true },
-        distinct: ['trailerNumber'],
-        where: { deletedAt: null, trailerNumber: { not: null } },
-        orderBy: { trailerNumber: 'asc' }
-      }),
-      db.tire.findMany({
-        select: { driverName: true },
-        distinct: ['driverName'],
-        where: { deletedAt: null, driverName: { not: null } },
-        orderBy: { driverName: 'asc' }
-      })
+      db.$queryRawUnsafe<any[]>(`SELECT DISTINCT "manufacturer" AS "value" FROM "tires" WHERE "deletedAt" IS NULL AND "manufacturer" IS NOT NULL ORDER BY "manufacturer" ASC`),
+      db.$queryRawUnsafe<any[]>(`SELECT DISTINCT "origin" AS "value" FROM "tires" WHERE "deletedAt" IS NULL AND "origin" IS NOT NULL ORDER BY "origin" ASC`),
+      db.$queryRawUnsafe<any[]>(`SELECT DISTINCT "plateNumber" AS "value" FROM "tires" WHERE "deletedAt" IS NULL AND "plateNumber" IS NOT NULL ORDER BY "plateNumber" ASC`),
+      db.$queryRawUnsafe<any[]>(`SELECT DISTINCT "trailerNumber" AS "value" FROM "tires" WHERE "deletedAt" IS NULL AND "trailerNumber" IS NOT NULL ORDER BY "trailerNumber" ASC`),
+      db.$queryRawUnsafe<any[]>(`SELECT DISTINCT "driverName" AS "value" FROM "tires" WHERE "deletedAt" IS NULL AND "driverName" IS NOT NULL ORDER BY "driverName" ASC`)
     ])
 
     return NextResponse.json({
-      manufacturers: manufacturers.map(m => m.manufacturer).filter(value => value.trim().length > 0),
-      origins: origins.map(o => o.origin).filter(value => value.trim().length > 0),
-      plates: plates.map(p => p.plateNumber).filter((value): value is string => typeof value === 'string' && value.trim().length > 0),
-      trailers: trailers.map(t => t.trailerNumber).filter(Boolean),
-      drivers: drivers.map(d => d.driverName).filter(Boolean)
+      manufacturers: manufacturers.map(row => row.value).filter((value: unknown) => typeof value === 'string' && value.trim().length > 0),
+      origins: origins.map(row => row.value).filter((value: unknown) => typeof value === 'string' && value.trim().length > 0),
+      plates: plates.map(row => row.value).filter((value: unknown) => typeof value === 'string' && value.trim().length > 0),
+      trailers: trailers.map(row => row.value).filter(Boolean),
+      drivers: drivers.map(row => row.value).filter(Boolean)
     })
   } catch (error) {
     console.error('Error fetching filter options:', error)

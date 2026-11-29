@@ -137,6 +137,7 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch (error) {
+    console.error('Purchase invoice list API failed:', error)
     const message = error instanceof Error ? error.message : ''
     const status = ['No token provided', 'Invalid token'].includes(message) ? 401 : message === 'Insufficient permissions' ? 403 : 500
     return NextResponse.json({ success: false, error: status === 401 ? 'Authentication required' : status === 403 ? 'Access denied' : 'Failed to load purchase invoices' }, { status })

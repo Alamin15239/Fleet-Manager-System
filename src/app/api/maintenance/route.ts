@@ -11,22 +11,32 @@ export async function GET(request: NextRequest) {
     await requireRolePermission(request, 'maintenance', 'read')
     await db.$transaction(async tx => ensureMaintenanceJobCardColumns(tx), { timeout: 60000, maxWait: 10000 })
     // Get both truck and trailer maintenance records
+    // Read maintenance rows without relation includes. The deployed ORM contract
+    // may not expose the optional truck relation even though truckId is present.
     const [truckRecords, trailerRecords] = await Promise.all([
       db.maintenanceRecord.findMany({
         where: { isDeleted: false },
-        include: {
-          truck: true
-        },
         orderBy: { datePerformed: 'desc' }
       }),
       db.trailerMaintenanceRecord.findMany({
         where: { isDeleted: false },
-        include: {
-          trailer: true
-        },
         orderBy: { datePerformed: 'desc' }
       }).catch(() => []) // Return empty array if trailer table doesn't exist
     ])
+    const truckIds = [...new Set(truckRecords.map((record: any) => record.truckId).filter(Boolean))]
+    const trailerIds = [...new Set(trailerRecords.map((record: any) => record.trailerId).filter(Boolean))]
+    const [truckRows, trailerRows] = await Promise.all([
+      truckIds.length ? db.truck.findMany({
+        where: { id: { in: truckIds }, isDeleted: false },
+        select: { id: true, vin: true, make: true, model: true, year: true, licensePlate: true, currentMileage: true }
+      }) : Promise.resolve([]),
+      trailerIds.length ? db.trailer.findMany({
+        where: { id: { in: trailerIds }, isDeleted: false },
+        select: { id: true, number: true }
+      }) : Promise.resolve([])
+    ])
+    const truckById = new Map(truckRows.map((truck: any) => [truck.id, truck]))
+    const trailerById = new Map(trailerRows.map((trailer: any) => [trailer.id, trailer]))
 
     // Attach the currently selected inventory oil item to each oil-change record for editing.
     let oilItemByRecord = new Map<string, string>()
@@ -46,20 +56,28 @@ export async function GET(request: NextRequest) {
 
     // Combine and format records
     const allRecords = [
-      ...truckRecords.map(record => ({ ...record, oilInventoryItemId: oilItemByRecord.get(record.id) || null })),
-      ...trailerRecords.map(record => ({
+      ...truckRecords.map((record: any) => ({
         ...record,
-        // Add truck field for compatibility
-        truck: {
-          id: record.trailer?.id || '',
-          vin: '',
-          make: 'Trailer',
-          model: record.trailer?.number || '',
-          year: 0,
-          licensePlate: `Trailer ${record.trailer?.number || ''}`,
-          currentMileage: 0
+        truck: record.truckId ? truckById.get(record.truckId) || null : null,
+        oilInventoryItemId: oilItemByRecord.get(record.id) || null
+      })),
+      ...trailerRecords.map((record: any) => {
+        const trailer: any = record.trailerId ? trailerById.get(record.trailerId) : null
+        return {
+          ...record,
+          trailer: trailer || null,
+          // Preserve the common vehicle shape expected by the oil-change UI.
+          truck: {
+            id: trailer?.id || '',
+            vin: '',
+            make: 'Trailer',
+            model: trailer?.number || '',
+            year: 0,
+            licensePlate: `Trailer ${trailer?.number || ''}`,
+            currentMileage: 0
+          }
         }
-      }))
+      })
     ].sort((a, b) => new Date(b.datePerformed).getTime() - new Date(a.datePerformed).getTime())
 
     const exposedRecords = allRecords.map((record: any) => ({
