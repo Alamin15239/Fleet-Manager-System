@@ -91,7 +91,18 @@ export async function POST(request: NextRequest) {
       })
       if (openCard) {
         const existingItems = Array.isArray(openCard.items) ? openCard.items as any[] : []
-        const mergedItems = [...existingItems, ...(data.items as any[])]
+        const itemKey = (item: any) => JSON.stringify(Object.keys(item || {}).sort().reduce((copy, key) => {
+          copy[key] = item[key]
+          return copy
+        }, {} as Record<string, unknown>))
+        const mergedItems: any[] = []
+        const seenItems = new Set<string>()
+        for (const item of [...existingItems, ...(data.items as any[])]) {
+          const key = itemKey(item)
+          if (seenItems.has(key)) continue
+          seenItems.add(key)
+          mergedItems.push(item)
+        }
         const joinText = (a?: string | null, b?: string | null) => [a, b].filter(Boolean).join('\n')
         const updated = await tx.workshopJobCard.update({
           where: { id: openCard.id },

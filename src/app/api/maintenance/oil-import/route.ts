@@ -96,8 +96,14 @@ export async function POST(req: NextRequest) {
     // plates present in the file) are removed. Legacy v1 keys (hash of the
     // full row, so any edited detail looked "new") are migrated via
     // datePerformed + vehiclePlateNumber.
-    const rowKeySet = new Set(rows.map(r => r.importKey))
-    const filePlates = new Set(rows.map(r => r.plateKey).filter(p => p && p !== 'MISSING'))
+    // A workbook can contain repeated rows for the same date and plate. The
+    // stable import key intentionally treats those as one logical record; use
+    // the last row's details so createMany never receives duplicate unique keys.
+    const rowsByKey = new Map<string, typeof rows[number]>()
+    for (const row of rows) rowsByKey.set(row.importKey, row)
+    const uniqueRows = [...rowsByKey.values()]
+    const rowKeySet = new Set(uniqueRows.map(r => r.importKey))
+    const filePlates = new Set(uniqueRows.map(r => r.plateKey).filter(p => p && p !== 'MISSING'))
     const existing = await db.maintenanceRecord.findMany({
       where: { OR: [{ sourceImportKey: { in: [...rowKeySet] } }, { sourceImportKey: { startsWith: 'oil-upload-v1:' } }, { sourceImportKey: { startsWith: 'oil-upload-v2:' } }] },
       select: { id: true, sourceImportKey: true, truckId: true, vehiclePlateNumber: true, datePerformed: true, jobCardId: true }
@@ -118,12 +124,6 @@ export async function POST(req: NextRequest) {
     }
     // Collapse repeated rows sharing one identity (same date + plate): the
     // last occurrence carries the newest details.
-    const rowsByKey = new Map<string, typeof rows[number]>()
-    for (const row of rows) rowsByKey.set(row.importKey, row)
-    // A workbook can contain repeated rows for the same date + plate identity.
-    // Keep the last row (the newest corrected details) and insert each unique
-    // sourceImportKey only once.
-    const uniqueRows = [...rowsByKey.values()]
     const freshRows = uniqueRows.filter(r => !matched.has(r.importKey))
     const updateRows = [...matched.entries()].map(([key, rec]) => ({ row: rowsByKey.get(key)!, rec })).filter(x => x.row)
     const staleIds = staleRecords.map(rec => rec.id)
