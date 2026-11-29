@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { requireAuth } from '@/lib/auth'
+import { requireAdmin, requireAuth } from '@/lib/auth'
 import { requireRolePermission } from '@/lib/permission-middleware'
 import { deleteOrganizationObject, getOrganizationObject, isOrganizationObjectKey } from '@/lib/object-storage'
 import { IMPORT_STORAGE_MODULES } from '@/lib/import-file-storage'
@@ -38,7 +38,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       ? importResource(storageMeta?.module)
       : document.type === 'truck' ? 'trucks' : document.type === 'purchase-invoice' ? 'purchase-invoices' : 'maintenance'
     if (!resource) return NextResponse.json({ error: 'File not found' }, { status: 404 })
-    await requireRolePermission(request, resource, 'read')
+    if (resource === 'admin') await requireAdmin(request)
+    else await requireRolePermission(request, resource, 'read')
 
     const key = document.fileUrl.slice(5)
     const expectedOrganizationId = user.organizationId || user.organizationSlug || 'primary'
@@ -95,7 +96,8 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       ? importResource(storageMeta?.module)
       : document.type === 'truck' ? 'trucks' : document.type === 'purchase-invoice' ? 'purchase-invoices' : 'maintenance'
     if (!resource) return NextResponse.json({ error: 'File not found' }, { status: 404 })
-    await requireRolePermission(request, resource, 'delete')
+    if (resource === 'admin') await requireAdmin(request)
+    else await requireRolePermission(request, resource, 'delete')
 
     const key = document.fileUrl.slice(5)
     const expectedOrganizationId = user.organizationId || user.organizationSlug || 'primary'
