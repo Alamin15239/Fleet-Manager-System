@@ -7,8 +7,11 @@ export function extractS3ObjectKeys(value: unknown): string[] {
 
   // Capture every s3:// reference, including malformed/non-organization keys.
   // The verifier must report bad pointers instead of silently overlooking them.
-  return (text.match(/s3:\/\/[^\s"'\x60,}\]]*/g) || [])
+  const s3Pointers = (text.match(/s3:\/\/[^\s"'\x60,}\]]*/gi) || [])
     .map(pointer => pointer.slice('s3://'.length))
+  const rawKeys = (text.match(/(?:^|["'\s])organizations\/[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+){4}/g) || [])
+    .map(pointer => pointer.trim().replace(/^["']/, ''))
+  return [...s3Pointers, ...rawKeys]
 }
 
 export function isSafeOrganizationObjectKey(key: string, organizationId: string): boolean {
