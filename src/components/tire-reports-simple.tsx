@@ -26,6 +26,7 @@ import { apiGet } from '@/lib/api'
 import { isTireIncludedInAnalytics } from '@/lib/tire-analytics'
 import { rowsToCsv } from '@/lib/csv-export'
 import { PdfPreviewDialog } from '@/components/pdf-preview-dialog'
+import { persistGeneratedReport } from '@/lib/generated-report-storage'
 
 interface ReportData {
   totalTires: number
@@ -286,7 +287,7 @@ export default function TireReportsSimple() {
     }
   }
 
-  const downloadCSV = () => {
+  const downloadCSV = async () => {
     if (!reportData) return
 
     const csvContent = rowsToCsv([
@@ -312,10 +313,12 @@ export default function TireReportsSimple() {
     ])
 
     const blob = new Blob([csvContent], { type: 'text/csv' })
+    const fileName = `tire-summary-${format(new Date(), 'yyyy-MM-dd')}.csv`
+    await persistGeneratedReport({ module: 'tire-report-downloads', fileName, blob })
     const url = window.URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `tire-summary-${format(new Date(), 'yyyy-MM-dd')}.csv`
+    a.download = fileName
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
@@ -371,11 +374,13 @@ export default function TireReportsSimple() {
     }
     try {
       const blob = await createTireReportPdf(pdfData, dateRange)
+      const fileName = `tire-report-${format(new Date(), 'yyyy-MM-dd')}.pdf`
+      if (download) await persistGeneratedReport({ module: 'tire-report-downloads', fileName, blob })
       const url = URL.createObjectURL(blob)
       if (download) {
         const anchor = document.createElement('a')
         anchor.href = url
-        anchor.download = `tire-report-${format(new Date(), 'yyyy-MM-dd')}.pdf`
+        anchor.download = fileName
         document.body.appendChild(anchor)
         anchor.click()
         anchor.remove()
