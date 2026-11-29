@@ -37,6 +37,10 @@ export async function POST(request: NextRequest) {
       }>
       remaining?: Record<string, number>
       sources?: Record<string, number>
+      listedObjects?: number
+      orphaned?: number
+      orphanKeys?: string[]
+      listingError?: string
     }
 
     const results: OrganizationMigrationResult[] = []
@@ -82,7 +86,9 @@ export async function POST(request: NextRequest) {
           verified: sum.verified + (item.verified ?? 0),
           missing: sum.missing + (item.missing ?? 0),
           failed: sum.failed + (item.failed ?? 0),
-        }), { scanned: 0, verified: 0, missing: 0, failed: 0 })
+          listedObjects: sum.listedObjects + (item.listedObjects ?? 0),
+          orphaned: sum.orphaned + (item.orphaned ?? 0),
+        }), { scanned: 0, verified: 0, missing: 0, failed: 0, listedObjects: 0, orphaned: 0 })
       : results.reduce((sum, item) => ({
           scanned: sum.scanned + item.scanned,
           planned: sum.planned + (item.planned ?? 0),
@@ -109,7 +115,7 @@ export async function POST(request: NextRequest) {
       totals,
       organizations: results,
       note: body.verify === true
-        ? 'Read-only object verification. No database rows or storage objects were modified.'
+        ? 'Read-only object verification. No database rows or storage objects were modified. Unreferenced bucket objects are reported for review and are never deleted automatically.'
         : 'Run scan first. Execute only after confirming the planned records. Repeat until every remaining counter is zero.',
     }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
