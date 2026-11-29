@@ -279,13 +279,13 @@ export async function verifyOrganizationStorage(client: any, organizationId: str
   const vehicleDocuments = await client.$queryRaw`SELECT "id", "fileData" FROM "vehicle_documents" WHERE "fileData" IS NOT NULL` as Array<{id:string;fileData:Uint8Array}>
   for (const row of vehicleDocuments) add('vehicle_documents.fileData', row.id, row.fileData)
 
-  const documents = await client.$queryRaw`SELECT "id", "fileUrl" FROM "documents" WHERE "fileUrl" LIKE ${'s3://%'}` as Array<{id:string;fileUrl:string}>
+  const documents = await client.$queryRaw`SELECT "id", "fileUrl" FROM "documents" WHERE "fileUrl" IS NOT NULL AND "fileUrl" <> ''` as Array<{id:string;fileUrl:string}>
   for (const row of documents) add('documents.fileUrl', row.id, row.fileUrl)
 
-  const profiles = await client.$queryRaw`SELECT "id", "profileImage" FROM "users" WHERE "profileImage" LIKE ${'s3://%'}` as Array<{id:string;profileImage:string}>
+  const profiles = await client.$queryRaw`SELECT "id", "profileImage" FROM "users" WHERE "profileImage" IS NOT NULL AND "profileImage" <> ''` as Array<{id:string;profileImage:string}>
   for (const row of profiles) add('users.profileImage', row.id, row.profileImage)
 
-  const trucks = await client.$queryRaw`SELECT "id", "image" FROM "trucks" WHERE "image" LIKE ${'s3://%'}` as Array<{id:string;image:string}>
+  const trucks = await client.$queryRaw`SELECT "id", "image" FROM "trucks" WHERE "image" IS NOT NULL AND "image" <> ''` as Array<{id:string;image:string}>
   for (const row of trucks) add('trucks.image', row.id, row.image)
 
   const jsonSources = [
@@ -295,11 +295,11 @@ export async function verifyOrganizationStorage(client: any, organizationId: str
   for (const [table, column] of jsonSources) {
     try {
       const rows = table === 'workshop_job_cards' && column === 'items'
-        ? await client.$queryRaw`SELECT "id", "items" AS value FROM "workshop_job_cards" WHERE "items"::text LIKE ${'%s3://%'}` as Array<{id:string;value:unknown}>
+        ? await client.$queryRaw`SELECT "id", "items" AS value FROM "workshop_job_cards" WHERE "items"::text LIKE ${'%organizations/%'}` as Array<{id:string;value:unknown}>
         : table === 'workshop_job_cards'
-          ? await client.$queryRaw`SELECT "id", "checklist" AS value FROM "workshop_job_cards" WHERE "checklist"::text LIKE ${'%s3://%'}` as Array<{id:string;value:unknown}>
+          ? await client.$queryRaw`SELECT "id", "checklist" AS value FROM "workshop_job_cards" WHERE "checklist"::text LIKE ${'%organizations/%'}` as Array<{id:string;value:unknown}>
           : table === 'maintenance_records'
-            ? await client.$queryRaw`SELECT "id", "attachments" AS value FROM "maintenance_records" WHERE "attachments"::text LIKE ${'%s3://%'}` as Array<{id:string;value:unknown}>
+            ? await client.$queryRaw`SELECT "id", "attachments" AS value FROM "maintenance_records" WHERE "attachments"::text LIKE ${'%organizations/%'}` as Array<{id:string;value:unknown}>
             : await client.$queryRaw`SELECT "id", "attachments" AS value FROM "trailer_maintenance_records" WHERE "attachments"::text LIKE ${'%s3://%'}` as Array<{id:string;value:unknown}>
       for (const row of rows) add(table + '.' + column, row.id, JSON.stringify(row.value))
     } catch (error) {
@@ -307,11 +307,11 @@ export async function verifyOrganizationStorage(client: any, organizationId: str
     }
   }
 
-  const signatures = await client.$queryRaw`SELECT "id", "technicianSignature" AS value FROM "workshop_job_cards" WHERE "technicianSignature" LIKE ${'s3://%'} UNION ALL SELECT "id", "supervisorSignature" FROM "workshop_job_cards" WHERE "supervisorSignature" LIKE ${'s3://%'} UNION ALL SELECT "id", "driverSignature" FROM "workshop_job_cards" WHERE "driverSignature" LIKE ${'s3://%'}` as Array<{id:string;value:string}>
+  const signatures = await client.$queryRaw`SELECT "id", "technicianSignature" AS value FROM "workshop_job_cards" WHERE "technicianSignature" LIKE ${'%organizations/%'} UNION ALL SELECT "id", "supervisorSignature" FROM "workshop_job_cards" WHERE "supervisorSignature" LIKE ${'%organizations/%'} UNION ALL SELECT "id", "driverSignature" FROM "workshop_job_cards" WHERE "driverSignature" LIKE ${'%organizations/%'}` as Array<{id:string;value:string}>
   for (const row of signatures) add('workshop_job_cards.signatures', row.id, row.value)
 
   try {
-    const evidence = await client.$queryRaw`SELECT "id", "evidenceUrl" FROM "tire_lifecycle_events" WHERE "evidenceUrl" LIKE ${'s3://%'}` as Array<{id:string;evidenceUrl:string}>
+    const evidence = await client.$queryRaw`SELECT "id", "evidenceUrl" FROM "tire_lifecycle_events" WHERE "evidenceUrl" IS NOT NULL AND "evidenceUrl" <> ''` as Array<{id:string;evidenceUrl:string}>
     for (const row of evidence) add('tire_lifecycle_events.evidenceUrl', row.id, row.evidenceUrl)
   } catch (error) {
     if (!(error instanceof Error && /does not exist|relation .* not found/i.test(error.message))) throw error
