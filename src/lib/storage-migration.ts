@@ -246,3 +246,97 @@ export async function migrateOrganizationStorage(client: any, organizationId: st
   }
   return result
 }
+
+
+export type StorageVerificationResult = {
+  scanned: number
+  verified: number
+  missing: number
+  failures: Array<{ source: string; id: string; key: string; reason: string }>
+  sources: Record<string, number>
+}
+
+/**
+ * Read-only verification for pointers already stored in database rows.
+ * Every object is fetched from the configured S3-compatible bucket; no rows
+ * or objects are changed. Cross-organization keys are rejected.
+ */
+export async function verifyOrganizationStorage(client: any, organizationId: string): Promise<StorageVerificationResult> {
+  const result: StorageVerificationResult = { scanned: 0, verified: 0, missing: 0, failures: [], sources: {} }
+  const references: Array<{ source: string; id: string; key: string }> = []
+  const add = (source: string, id: string, value: unknown) => {
+    const text = Buffer.isBuffer(value) || value instanceof Uint8Array ? Buffer.from(value).toString('utf8') : typeof value === 'string' ? value : ''
+    const matches = text.match(/s3:\/\/organizations\/[a-zA-Z0-9._/-]+/g) || []
+    for (const pointer of matches) {
+      const key = pointer.slice('s3://'.length)
+      references.push({ source, id, key })
+      result.sources[source] = (result.sources[source] || 0) + 1
+    }
+  }
+
+  const vehicleDocuments = await client.$queryRaw`SELECT "id", "fileData" FROM "vehicle_documents" WHERE "fileData" IS NOT NULL` as Array<{id:string;fileData:Uint8Array}>
+  for (const row of vehicleDocuments) add('vehicle_documents.fileData', row.id, row.fileData)
+
+  const documents = await client.$queryRaw`SELECT "id", "fileUrl" FROM "documents" WHERE "fileUrl" LIKE ${'s3://%'}` as Array<{id:string;fileUrl:string}>
+  for (const row of documents) add('documents.fileUrl', row.id, row.fileUrl)
+
+  const profiles = await client.$queryRaw`SELECT "id", "profileImage" FROM "users" WHERE "profileImage" LIKE ${'s3://%'}` as Array<{id:string;profileImage:string}>
+  for (const row of profiles) add('users.profileImage', row.id, row.profileImage)
+
+  const trucks = await client.$queryRaw`SELECT "id", "image" FROM "trucks" WHERE "image" LIKE ${'s3://%'}` as Array<{id:string;image:string}>
+  for (const row of trucks) add('trucks.image', row.id, row.image)
+
+  const jsonSources = [
+    ['workshop_job_cards', 'items'], ['workshop_job_cards', 'checklist'],
+    ['maintenance_records', 'attachments'], ['trailer_maintenance_records', 'attachments'],
+  ] as const
+  for (const [table, column] of jsonSources) {
+    try {
+      const rows = table === 'workshop_job_cards' && column === 'items'
+        ? await client.$queryRaw`SELECT "id", "items" AS value FROM "workshop_job_cards" WHERE "items"::text LIKE ${'%s3://%'}` as Array<{id:string;value:unknown}>
+        : table === 'workshop_job_cards'
+          ? await client.$queryRaw`SELECT "id", "checklist" AS value FROM "workshop_job_cards" WHERE "checklist"::text LIKE ${'%s3://%'}` as Array<{id:string;value:unknown}>
+          : table === 'maintenance_records'
+            ? await client.$queryRaw`SELECT "id", "attachments" AS value FROM "maintenance_records" WHERE "attachments"::text LIKE ${'%s3://%'}` as Array<{id:string;value:unknown}>
+            : await client.$queryRaw`SELECT "id", "attachments" AS value FROM "trailer_maintenance_records" WHERE "attachments"::text LIKE ${'%s3://%'}` as Array<{id:string;value:unknown}>
+      for (const row of rows) add(table + '.' + column, row.id, JSON.stringify(row.value))
+    } catch (error) {
+      if (!(error instanceof Error && /does not exist|relation .* not found/i.test(error.message))) throw error
+    }
+  }
+
+  const signatures = await client.$queryRaw`SELECT "id", "technicianSignature" AS value FROM "workshop_job_cards" WHERE "technicianSignature" LIKE ${'s3://%'} UNION ALL SELECT "id", "supervisorSignature" FROM "workshop_job_cards" WHERE "supervisorSignature" LIKE ${'s3://%'} UNION ALL SELECT "id", "driverSignature" FROM "workshop_job_cards" WHERE "driverSignature" LIKE ${'s3://%'}` as Array<{id:string;value:string}>
+  for (const row of signatures) add('workshop_job_cards.signatures', row.id, row.value)
+
+  try {
+    const evidence = await client.$queryRaw`SELECT "id", "evidenceUrl" FROM "tire_lifecycle_events" WHERE "evidenceUrl" LIKE ${'s3://%'}` as Array<{id:string;evidenceUrl:string}>
+    for (const row of evidence) add('tire_lifecycle_events.evidenceUrl', row.id, row.evidenceUrl)
+  } catch (error) {
+    if (!(error instanceof Error && /does not exist|relation .* not found/i.test(error.message))) throw error
+  }
+
+  result.scanned = references.length
+  const uniqueKeys = [...new Set(references.map(item => item.key))]
+  const outcomes = new Map<string, string>()
+  for (let offset = 0; offset < uniqueKeys.length; offset += 8) {
+    await Promise.all(uniqueKeys.slice(offset, offset + 8).map(async key => {
+      try {
+        if (!key.startsWith('organizations/' + organizationId + '/')) throw new Error('Pointer belongs to a different organization or has an invalid key')
+        const object = await getOrganizationObject(key)
+        if (!object.body.length) throw new Error('Object is empty')
+        outcomes.set(key, '')
+      } catch (error) {
+        outcomes.set(key, error instanceof Error ? error.message.slice(0, 180) : 'Object could not be read')
+      }
+    }))
+  }
+  for (const reference of references) {
+    const reason = outcomes.get(reference.key)
+    if (reason === '') result.verified++
+    else {
+      result.missing++
+      result.failures.push({ source: reference.source, id: reference.id, key: reference.key, reason: reason || 'Object could not be verified' })
+    }
+  }
+  return result
+}
