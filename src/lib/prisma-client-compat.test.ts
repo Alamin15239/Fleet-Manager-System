@@ -1,4 +1,4 @@
-import { toUnsafeSqlTemplate } from './prisma-client-compat'
+import { rawResultColumns, toUnsafeSqlTemplate } from './prisma-raw-template'
 
 describe('toUnsafeSqlTemplate', () => {
   it('converts numbered PostgreSQL placeholders into ordered bound parameters', () => {
@@ -43,5 +43,19 @@ describe('toUnsafeSqlTemplate', () => {
   it('rejects unused values when the SQL has no placeholders', () => {
     expect(() => toUnsafeSqlTemplate('SELECT 1 -- $1', ['unused']))
       .toThrow('query contains no PostgreSQL parameter placeholders')
+  })
+})
+
+
+describe('rawResultColumns', () => {
+  it('maps explicit aliases and direct column projections to text codecs', () => {
+    expect(rawResultColumns('SELECT current_database() AS database_name, pg_database_size(current_database())::bigint AS size_bytes FROM pg_database'))
+      .toEqual({ database_name: 'pg/text@1', size_bytes: 'pg/text@1' })
+    expect(rawResultColumns('SELECT "id" FROM "organizations" WHERE "isPrimary" = TRUE'))
+      .toEqual({ id: 'pg/text@1' })
+  })
+
+  it('rejects projections whose output names cannot be inferred safely', () => {
+    expect(() => rawResultColumns('SELECT * FROM "organizations"')).toThrow('Cannot infer a result column name')
   })
 })
