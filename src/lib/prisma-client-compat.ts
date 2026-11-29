@@ -484,7 +484,8 @@ function makeModelDelegate(client: OrmClient, model: string) {
 
 /** Serve $queryRaw/$executeRaw tagged-template calls through the raw lane. */
 function rawTag(client: OrmClient, strings: TemplateStringsArray, values: unknown[]) {
-  return client.raw.sql(strings, ...values)
+  const sql = strings.join('?')
+  return client.raw.sql(strings, ...values).returnsRow(rawResultColumns(sql)).build()
 }
 
 /**
@@ -493,148 +494,12 @@ function rawTag(client: OrmClient, strings: TemplateStringsArray, values: unknow
  * Placeholders inside quoted strings, identifiers, comments and dollar-quoted
  * bodies are ignored. Values remain bound parameters, never SQL text.
  */
-export function toUnsafeSqlTemplate(sql: string, values: unknown[]): {
-  strings: TemplateStringsArray
-  values: unknown[]
-} {
-  const segments: string[] = []
-  const parameters: unknown[] = []
-  let current = ''
-  let index = 0
-  let state: 'normal' | 'single' | 'double' | 'line-comment' | 'block-comment' = 'normal'
-  let blockDepth = 0
-  let dollarQuote: string | null = null
-
-  while (index < sql.length) {
-    if (dollarQuote) {
-      if (sql.startsWith(dollarQuote, index)) {
-        current += dollarQuote
-        index += dollarQuote.length
-        dollarQuote = null
-      } else {
-        current += sql[index++]
-      }
-      continue
-    }
-
-    const char = sql[index]
-    const next = sql[index + 1]
-
-    if (state === 'single') {
-      current += char
-      index++
-      if (char === '\\' && index < sql.length) {
-        current += sql[index++]
-      } else if (char === "'" && next === "'") {
-        current += next
-        index++
-      } else if (char === "'") {
-        state = 'normal'
-      }
-      continue
-    }
-
-    if (state === 'double') {
-      current += char
-      index++
-      if (char === '"' && next === '"') {
-        current += next
-        index++
-      } else if (char === '"') {
-        state = 'normal'
-      }
-      continue
-    }
-
-    if (state === 'line-comment') {
-      current += char
-      index++
-      if (char === '\n') state = 'normal'
-      continue
-    }
-
-    if (state === 'block-comment') {
-      if (char === '/' && next === '*') {
-        current += '/*'
-        index += 2
-        blockDepth++
-      } else if (char === '*' && next === '/') {
-        current += '*/'
-        index += 2
-        blockDepth--
-        if (blockDepth === 0) state = 'normal'
-      } else {
-        current += char
-        index++
-      }
-      continue
-    }
-
-    if (char === "'") {
-      state = 'single'
-      current += char
-      index++
-      continue
-    }
-    if (char === '"') {
-      state = 'double'
-      current += char
-      index++
-      continue
-    }
-    if (char === '-' && next === '-') {
-      state = 'line-comment'
-      current += '--'
-      index += 2
-      continue
-    }
-    if (char === '/' && next === '*') {
-      state = 'block-comment'
-      blockDepth = 1
-      current += '/*'
-      index += 2
-      continue
-    }
-
-    if (char === '$') {
-      const dollarDelimiter = sql.slice(index).match(/^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/)?.[0]
-      if (dollarDelimiter) {
-        dollarQuote = dollarDelimiter
-        current += dollarDelimiter
-        index += dollarDelimiter.length
-        continue
-      }
-
-      const placeholder = sql.slice(index).match(/^\$(\d+)/)?.[1]
-      if (placeholder) {
-        const parameterIndex = Number(placeholder)
-        if (parameterIndex < 1 || parameterIndex > values.length) {
-          throw new Error('Raw SQL placeholder $' + placeholder + ' has no matching parameter value')
-        }
-        segments.push(current)
-        current = ''
-        parameters.push(values[parameterIndex - 1])
-        index += placeholder.length + 1
-        continue
-      }
-    }
-
-    current += char
-    index++
-  }
-
-  segments.push(current)
-  if (parameters.length === 0 && values.length > 0) {
-    throw new Error('Raw SQL values were provided, but the query contains no PostgreSQL parameter placeholders')
-  }
-
-  const strings = Object.assign(segments, { raw: segments.slice() }) as unknown as TemplateStringsArray
-  return { strings, values: parameters }
-}
+import { rawResultColumns, toUnsafeSqlTemplate } from './prisma-raw-template'
 
 function rawUnsafe(sql: string, values: unknown[]) {
   const template = toUnsafeSqlTemplate(sql, values)
-  return (client: OrmClient) => client.raw.sql(template.strings, ...template.values)
+  return (client: OrmClient) =>
+    client.raw.sql(template.strings, ...template.values).returnsRow(rawResultColumns(sql)).build()
 }
 
 /**
@@ -667,7 +532,7 @@ export function makeCompatClient(client: OrmClient): any {
       }
       if (prop === '$executeRaw') {
         return async (strings: TemplateStringsArray, ...values: unknown[]) =>
-          normalizeCount(await client.execute(rawTag(client, strings, values)))
+          normalizeCount(await client.execute(client.raw.sql(strings, ...values).affectedCount().build()))
       }
       if (prop === '$executeRawUnsafe') {
         return async (sql: string, ...values: unknown[]) =>
