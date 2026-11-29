@@ -149,7 +149,7 @@ export function Navigation() {
       items: group.items.filter((item) =>
         (user?.role === 'ADMIN' || hasPermission(item.resource, item.action)) &&
         (item.href !== '/organizations' || user?.isPrimaryOrganization !== false) &&
-        (item.href !== '/admin/storage' || user?.isPrimaryOrganization !== false),
+        (item.href !== '/admin/storage' || user?.isPrimaryOrganization === true),
       ),
     }))
     .filter((group) => group.items.length > 0)
