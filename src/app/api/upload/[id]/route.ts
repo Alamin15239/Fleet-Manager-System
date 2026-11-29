@@ -7,9 +7,9 @@ import { IMPORT_STORAGE_MODULES } from '@/lib/import-file-storage'
 
 export const runtime = 'nodejs'
 
-function importResource(module: unknown) {
-  if (typeof module !== 'string') return null
-  return IMPORT_STORAGE_MODULES[module as keyof typeof IMPORT_STORAGE_MODULES] || null
+function importResource(moduleName: unknown) {
+  if (typeof moduleName !== 'string') return null
+  return IMPORT_STORAGE_MODULES[moduleName as keyof typeof IMPORT_STORAGE_MODULES] || null
 }
 
 function validStoredArtifactPointer(key: string, organizationId: string, storageMeta: any) {
