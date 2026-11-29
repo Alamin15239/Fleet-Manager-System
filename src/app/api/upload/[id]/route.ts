@@ -9,6 +9,7 @@ export const runtime = 'nodejs'
 
 function importResource(moduleName: unknown) {
   if (typeof moduleName !== 'string') return null
+  if (!Object.prototype.hasOwnProperty.call(IMPORT_STORAGE_MODULES, moduleName)) return null
   return IMPORT_STORAGE_MODULES[moduleName as keyof typeof IMPORT_STORAGE_MODULES] || null
 }
 
