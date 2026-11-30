@@ -1,6 +1,9 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto'
 import { Workbook } from 'exceljs'
 import { db, getRequestOrganization } from '@/lib/db'
+import { summarizeGraphErrorResponse } from '@/lib/onedrive-graph-errors'
+
+export { summarizeGraphErrorResponse } from '@/lib/onedrive-graph-errors'
 
 export const ONEDRIVE_WORKBOOK_NAME = 'Fleet Manager Live Data.xlsx'
 const INTEGRATION_ID = 'primary'
@@ -111,10 +114,10 @@ export function getOneDriveRedirectUri(origin?: string) {
 class GraphRequestError extends Error {
   readonly retryAfterMs: number | null
 
-  constructor(readonly status: number, retryAfterHeader: string | null = null) {
+  constructor(readonly status: number, retryAfterHeader: string | null = null, diagnostics = '') {
     super(status === 507
       ? 'OneDrive does not have enough available storage for this workbook. Free up space in the connected Microsoft account, then select Sync Now again.'
-      : `OneDrive file update failed (Microsoft Graph HTTP ${status}).`)
+      : `OneDrive file update failed (${diagnostics || `Microsoft Graph HTTP ${status}`}).`)
     this.name = 'GraphRequestError'
     const retryAfterSeconds = retryAfterHeader ? Number(retryAfterHeader) : NaN
     const retryAfterDate = retryAfterHeader ? Date.parse(retryAfterHeader) : NaN
@@ -216,7 +219,15 @@ async function graphRequest(url: string, accessToken: string, init?: RequestInit
     }
   })
   if (!response.ok) {
-    throw new GraphRequestError(response.status, response.headers.get('retry-after'))
+    const responseBody = await response.text().catch(() => '')
+    const diagnostics = summarizeGraphErrorResponse({
+      status: response.status,
+      body: responseBody,
+      requestId: response.headers.get('request-id'),
+      clientRequestId: response.headers.get('client-request-id'),
+      location: response.headers.get('location'),
+    })
+    throw new GraphRequestError(response.status, response.headers.get('retry-after'), diagnostics)
   }
   return response
 }
