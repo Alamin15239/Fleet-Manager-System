@@ -93,7 +93,7 @@ export async function POST(request: NextRequest) {
         UPDATE "inventory_items"
         SET "name"=$2,"partNumber"=$3,"category"=$4,"unit"=$5,"oilGrade"=$6,"reorderLevel"=$7,"updatedAt"=$8::timestamp(3)
         WHERE "id"=$1 RETURNING *
-      `, itemId, name, partNumber, category, unit, oilGrade, reorderLevel, now)
+      `, itemId, name, partNumber, category, unit, oilGrade, reorderLevel, now.toISOString())
       if (!rows.length) return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 })
       return NextResponse.json({ item: rows[0] })
     }
