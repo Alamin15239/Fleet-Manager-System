@@ -67,26 +67,70 @@ export async function POST(request: NextRequest) {
     // Atomic SQL upsert: the Prisma 8 compatibility layer does not implement
     // Prisma's { increment: 1 } update operator. The database compares the
     // last recorded path and increments pageViews exactly once per new path.
+    const visitorPayload = JSON.stringify({
+      id: `visitor_${randomUUID()}`,
+      visitorId,
+      sessionId,
+      domain,
+      userId,
+      pagePath,
+      eventType,
+      referrer: clean(body.referrer, 1000) || null,
+      source: clean(body.source, 200) || null,
+      medium: clean(body.medium, 200) || null,
+      campaign: clean(body.campaign, 200) || null,
+      ipAddress,
+      country: location.country,
+      region: location.region,
+      city: location.city,
+      timezone: location.timezone,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      userAgent,
+      browser: device.browser,
+      os: device.os,
+      deviceType: device.deviceType,
+      isBot,
+      isIdle,
+    })
+
+    // Send one explicitly typed JSONB parameter. This avoids PostgreSQL's
+    // ambiguous positional parameter inference in Prisma's raw SQL adapter.
     await (controlDb as any).$executeRawUnsafe(
-      `INSERT INTO "website_visitor_sessions" (
+      `WITH input AS (
+        SELECT * FROM jsonb_to_record($1::jsonb) AS x(
+          id text, "visitorId" text, "sessionId" text, domain text,
+          "userId" text, "pagePath" text, "eventType" text,
+          referrer text, source text, medium text, campaign text,
+          "ipAddress" text, country text, region text, city text, timezone text,
+          latitude double precision, longitude double precision,
+          "userAgent" text, browser text, os text, "deviceType" text,
+          "isBot" boolean, "isIdle" boolean
+        )
+      )
+      INSERT INTO "website_visitor_sessions" (
         "id","visitorId","sessionId","domain","userId","pagePath","pages",
         "referrer","source","medium","campaign","ipAddress","country","region",
         "city","timezone","latitude","longitude","userAgent","browser","os",
         "deviceType","startedAt","lastSeenAt","endedAt","pageViews","isBot","isIdle"
-      ) VALUES (
-        $1,$2,$3,$4,NULLIF($5::text,''),$6,
-        CASE WHEN $7='pageview' THEN jsonb_build_array(jsonb_build_object('path',$6,'at',(CURRENT_TIMESTAMP::text))) ELSE '[]'::jsonb END,
-        NULLIF($8::text,''),NULLIF($9::text,''),NULLIF($10::text,''),NULLIF($11::text,''),NULLIF($12::text,''),NULLIF($13::text,''),NULLIF($14::text,''),NULLIF($15::text,''),NULLIF($16::text,''),
-        NULLIF($17::text,'')::double precision,NULLIF($18::text,'')::double precision,$19,$20,$21,$22,
-        CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,NULL,CASE WHEN $7='pageview' THEN 1 ELSE 0 END,$23::boolean,$24::boolean
       )
+      SELECT
+        i.id,i."visitorId",i."sessionId",i.domain,NULLIF(i."userId",''),i."pagePath",
+        CASE WHEN i."eventType"='pageview'
+          THEN jsonb_build_array(jsonb_build_object('path',i."pagePath",'at',CURRENT_TIMESTAMP::text))
+          ELSE '[]'::jsonb END,
+        i.referrer,i.source,i.medium,i.campaign,i."ipAddress",i.country,i.region,
+        i.city,i.timezone,i.latitude,i.longitude,i."userAgent",i.browser,i.os,
+        i."deviceType",CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,NULL,
+        CASE WHEN i."eventType"='pageview' THEN 1 ELSE 0 END,i."isBot",i."isIdle"
+      FROM input i
       ON CONFLICT ("sessionId") DO UPDATE SET
         "visitorId"=EXCLUDED."visitorId",
         "domain"=EXCLUDED."domain",
         "userId"=COALESCE(EXCLUDED."userId","website_visitor_sessions"."userId"),
         "pagePath"=EXCLUDED."pagePath",
         "pages"=CASE
-          WHEN $7='pageview' AND COALESCE("website_visitor_sessions"."pages"->-1->>'path','') <> EXCLUDED."pagePath"
+          WHEN EXCLUDED."pageViews"=1 AND COALESCE("website_visitor_sessions"."pages"->-1->>'path','') <> EXCLUDED."pagePath"
           THEN (
             SELECT COALESCE(jsonb_agg(p.page ORDER BY p.ordinality),'[]'::jsonb)
             FROM jsonb_array_elements(
@@ -118,18 +162,10 @@ export async function POST(request: NextRequest) {
         "lastSeenAt"=EXCLUDED."lastSeenAt",
         "endedAt"=NULL,
         "pageViews"="website_visitor_sessions"."pageViews" +
-          CASE WHEN $7='pageview' AND COALESCE("website_visitor_sessions"."pages"->-1->>'path','') <> EXCLUDED."pagePath" THEN 1 ELSE 0 END,
+          CASE WHEN EXCLUDED."pageViews"=1 AND COALESCE("website_visitor_sessions"."pages"->-1->>'path','') <> EXCLUDED."pagePath" THEN 1 ELSE 0 END,
         "isBot"=EXCLUDED."isBot",
         "isIdle"=EXCLUDED."isIdle"`,
-      `visitor_${randomUUID()}`, visitorId, sessionId, domain, userId || '', pagePath,
-      eventType,
-      clean(body.referrer, 1000), clean(body.source, 200), clean(body.medium, 200),
-      clean(body.campaign, 200), ipAddress || '', location.country || '',
-      location.region || '', location.city || '', location.timezone || '',
-      Number.isFinite(location.latitude) ? String(location.latitude) : '',
-      Number.isFinite(location.longitude) ? String(location.longitude) : '',
-      userAgent, device.browser, device.os, device.deviceType,
-      String(isBot), String(isIdle)
+      visitorPayload
     )
 
     return NextResponse.json({ success: true }, {
