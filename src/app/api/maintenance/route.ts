@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { nullableInt } from '@/lib/prisma-raw-params'
 import { requireRolePermission } from '@/lib/permission-middleware'
 import { syncOneDriveWorkbookAfterChange } from '@/lib/onedrive-excel-sync'
 import { reconcileOilChangeInventory } from '@/lib/job-card-inventory'
@@ -219,10 +220,10 @@ export async function POST(request: NextRequest) {
           await tx.$executeRawUnsafe(
             `UPDATE "trucks"
              SET "currentMileage" = CASE WHEN $2::integer IS NULL THEN "currentMileage" ELSE GREATEST("currentMileage", $2::integer) END,
-                 "lastOilChange" = CASE WHEN $3::boolean AND ("lastOilChange" IS NULL OR "lastOilChange" < $4) THEN $4 ELSE "lastOilChange" END,
+                 "lastOilChange" = CASE WHEN $3::boolean AND ("lastOilChange" IS NULL OR "lastOilChange" < $4::timestamp(3)) THEN $4::timestamp(3) ELSE "lastOilChange" END,
                  "updatedAt" = NOW()
              WHERE "id" = $1 AND "isDeleted" = false`,
-            body.truckId, mileage, isOilChange, new Date(body.datePerformed)
+            body.truckId, nullableInt(mileage), isOilChange, datePerformed.toISOString()
           )
         }
         return linkedRecord
