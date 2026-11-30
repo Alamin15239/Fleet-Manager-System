@@ -35,6 +35,13 @@ describe('toUnsafeSqlTemplate', () => {
     expect(Array.from(result.strings)).toEqual(['SELECT ', ', ', ', ', ''])
   })
 
+  it('normalizes Date values before passing them to the raw SQL builder', () => {
+    const date = new Date('2026-11-30T12:34:56.789Z')
+    const result = toUnsafeSqlTemplate('SELECT $1::timestamp(3)', [date])
+
+    expect(result.values).toEqual(['2026-11-30T12:34:56.789Z'])
+  })
+
   it('rejects missing parameter values', () => {
     expect(() => toUnsafeSqlTemplate('SELECT $2', ['only-one']))
       .toThrow('Raw SQL placeholder $2 has no matching parameter value')
