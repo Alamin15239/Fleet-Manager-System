@@ -74,10 +74,10 @@ export async function POST(request: NextRequest) {
         "city","timezone","latitude","longitude","userAgent","browser","os",
         "deviceType","startedAt","lastSeenAt","endedAt","pageViews","isBot","isIdle"
       ) VALUES (
-        $1,$2,$3,$4,NULLIF($5,''),$6,
+        $1,$2,$3,$4,NULLIF($5::text,''),$6,
         CASE WHEN $7='pageview' THEN jsonb_build_array(jsonb_build_object('path',$6,'at',(CURRENT_TIMESTAMP::text))) ELSE '[]'::jsonb END,
-        NULLIF($8,''),NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),NULLIF($13,''),NULLIF($14,''),NULLIF($15,''),NULLIF($16,''),
-        NULLIF($17,'')::double precision,NULLIF($18,'')::double precision,$19,$20,$21,$22,
+        NULLIF($8::text,''),NULLIF($9::text,''),NULLIF($10::text,''),NULLIF($11::text,''),NULLIF($12::text,''),NULLIF($13::text,''),NULLIF($14::text,''),NULLIF($15::text,''),NULLIF($16::text,''),
+        NULLIF($17::text,'')::double precision,NULLIF($18::text,'')::double precision,$19,$20,$21,$22,
         CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,NULL,CASE WHEN $7='pageview' THEN 1 ELSE 0 END,$23::boolean,$24::boolean
       )
       ON CONFLICT ("sessionId") DO UPDATE SET
