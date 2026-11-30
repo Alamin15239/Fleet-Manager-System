@@ -419,7 +419,7 @@ export default function OrganizationsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <p className="text-xs text-muted-foreground"><LocalizedText>New workspaces use a separate database in the configured Prisma or Neon provider. Keep the original app DATABASE_URL unchanged and configure the provider credentials in the deployment environment.</LocalizedText></p>
+      <p className="text-xs text-muted-foreground"><LocalizedText>New workspaces use a separate Prisma Postgres database. The original organization continues using the primary Fleet Manager database; configure the Prisma service token, project ID, and encryption key in the deployment environment.</LocalizedText></p>
     </div>
   )
 }
