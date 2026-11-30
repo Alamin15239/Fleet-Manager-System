@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto'
+import { nullableFloat, nullableInt, nullableText } from '@/lib/prisma-raw-params'
 
 type VehicleRef = { vehicleType: 'truck' | 'trailer'; vehicleId: string }
 
@@ -406,13 +407,13 @@ export async function recordTireLifecycleEvent(tx: any, input: {
   await tx.$executeRawUnsafe(
     `INSERT INTO "tire_lifecycle_events"
      ("id","tireId","eventType","eventAt","fromTruckId","fromTrailerId","toTruckId","toTrailerId","fromPosition","toPosition","driverNameSnapshot","odometerKm","reason","damageType","repairable","cost","treadDepthMm","pressurePsi","condition","inspectionDueAt","damageLocation","evidenceUrl","supplierName","purchaseReference","purchaseCost","notes","jobCardId","createdById")
-     VALUES ($1,$2,$3,$4::timestamp(3),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::timestamp(3),$21,$22,$23,$24,$25,$26,$27,$28)`,
-    eventId, input.tireId, eventType, eventAt, fromTruckId, currentTrailer?.id || null, toTruckId, toTrailerId,
-    fromPosition, input.position || null, eventDriverName, input.odometerKm ?? null,
-    input.reason || null, input.damageType || null, input.repairable ?? null, input.cost ?? null,
-    input.treadDepthMm ?? null, input.pressurePsi ?? null, input.condition || null, inspectionDueAt,
-    input.damageLocation || null, input.evidenceUrl || null, input.supplierName || null,
-    input.purchaseReference || null, input.purchaseCost ?? null, input.notes || null, jobCardId, input.userId
+     VALUES ($1,$2,$3,$4::timestamp(3),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::boolean,$16,$17,$18,$19,$20::timestamp(3),$21,$22,$23,$24,$25,$26,$27,$28)`,
+    eventId, input.tireId, eventType, eventAt, nullableText(fromTruckId), nullableText(currentTrailer?.id || null), nullableText(toTruckId), nullableText(toTrailerId),
+    nullableText(fromPosition), nullableText(input.position || null), nullableText(eventDriverName), nullableInt(input.odometerKm ?? null),
+    nullableText(input.reason || null), nullableText(input.damageType || null), nullableText(input.repairable == null ? null : String(input.repairable)), nullableFloat(input.cost ?? null),
+    nullableFloat(input.treadDepthMm ?? null), nullableFloat(input.pressurePsi ?? null), nullableText(input.condition || null), nullableText(inspectionDueAt),
+    nullableText(input.damageLocation || null), nullableText(input.evidenceUrl || null), nullableText(input.supplierName || null),
+    nullableText(input.purchaseReference || null), nullableFloat(input.purchaseCost ?? null), nullableText(input.notes || null), nullableText(jobCardId), input.userId
   )
   if (jobCardId) {
     const card = await tx.workshopJobCard.findUnique({ where: { id: jobCardId } })
@@ -444,7 +445,7 @@ export async function recordTireLifecycleEvent(tx: any, input: {
     await tx.$executeRawUnsafe(
       `UPDATE "tire_usage_periods" SET "removedAt"=$2::timestamp(3),"endOdometer"=$3
        WHERE "tireId"=$1 AND "removedAt" IS NULL AND "historicalEndUnknown"=FALSE`,
-      input.tireId, eventAt, input.odometerKm ?? null
+      input.tireId, eventAt, nullableInt(input.odometerKm ?? null)
     )
   }
   if ((eventType === 'INSTALL' || eventType === 'TRANSFER') && target) {
@@ -452,7 +453,7 @@ export async function recordTireLifecycleEvent(tx: any, input: {
       `INSERT INTO "tire_usage_periods" ("id","tireId","vehicleType","vehicleId","installedAt","startOdometer","driverNameSnapshot")
        VALUES ($1,$2,$3,$4,$5::timestamp(3),$6,$7)`,
       `tyuse_${randomUUID()}`, input.tireId, target.vehicleType, target.vehicleId,
-      eventAt, input.odometerKm ?? null, usageDriverName
+      eventAt, nullableInt(input.odometerKm ?? null), nullableText(usageDriverName)
     )
   }
   const nextStatus = eventType === 'INSTALL' || eventType === 'TRANSFER' ? 'INSTALLED'
@@ -469,13 +470,13 @@ export async function recordTireLifecycleEvent(tx: any, input: {
       if (eventType === 'ISSUE') {
         await tx.$executeRawUnsafe(
           `UPDATE "tires" SET "truckId"=$2,"plateNumber"=$3,"trailerNumber"=NULL,"currentPosition"=NULL,"driverName"=COALESCE($4,"driverName"),"lifecycleStatus"='ASSIGNED_UNVERIFIED',"updatedAt"=NOW() WHERE "id"=$1`,
-          input.tireId, target.vehicleId, rows[0].licensePlate, input.driverName || null
+          input.tireId, target.vehicleId, rows[0].licensePlate, nullableText(input.driverName || null)
         )
       } else {
         await tx.$executeRawUnsafe(
           `UPDATE "tires" SET "truckId"=$2,"plateNumber"=$3,"trailerNumber"=NULL,"currentPosition"=$4,"lifecycleStatus"='INSTALLED',
            "installedAt"=$5::timestamp(3),"installationOdometer"=$6,"updatedAt"=NOW() WHERE "id"=$1`,
-          input.tireId, target.vehicleId, rows[0].licensePlate, input.position || null, eventAt, input.odometerKm ?? null
+          input.tireId, target.vehicleId, rows[0].licensePlate, nullableText(input.position || null), eventAt, nullableInt(input.odometerKm ?? null)
         )
       }
     } else if (target?.vehicleType === 'trailer') {
@@ -484,20 +485,20 @@ export async function recordTireLifecycleEvent(tx: any, input: {
       if (eventType === 'ISSUE') {
         await tx.$executeRawUnsafe(
           `UPDATE "tires" SET "truckId"=NULL,"plateNumber"=NULL,"trailerNumber"=$2,"currentPosition"=NULL,"driverName"=COALESCE($3,"driverName"),"lifecycleStatus"='ASSIGNED_UNVERIFIED',"updatedAt"=NOW() WHERE "id"=$1`,
-          input.tireId, rows[0].number, input.driverName || null
+          input.tireId, rows[0].number, nullableText(input.driverName || null)
         )
       } else {
         await tx.$executeRawUnsafe(
           `UPDATE "tires" SET "truckId"=NULL,"plateNumber"=NULL,"trailerNumber"=$2,"currentPosition"=$3,"lifecycleStatus"='INSTALLED',
            "installedAt"=$4::timestamp(3),"installationOdometer"=$5,"updatedAt"=NOW() WHERE "id"=$1`,
-          input.tireId, rows[0].number, input.position || null, eventAt, input.odometerKm ?? null
+          input.tireId, rows[0].number, nullableText(input.position || null), eventAt, nullableInt(input.odometerKm ?? null)
         )
       }
     }
   } else if (eventType === 'POSITION_CHANGE') {
     await tx.$executeRawUnsafe(
       `UPDATE "tires" SET "currentPosition"=$2,"updatedAt"=NOW() WHERE "id"=$1`,
-      input.tireId, input.position || null
+      input.tireId, nullableText(input.position || null)
     )
   } else {
     await tx.$executeRawUnsafe(
