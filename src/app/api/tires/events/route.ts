@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requirePermission } from '@/lib/permission-middleware'
 import { ensureTireLifecycleTables, recordTireLifecycleEvent } from '@/lib/tire-lifecycle'
+import { nullableText } from '@/lib/prisma-raw-params'
 
 export async function POST(request: NextRequest) {
   try {
@@ -83,7 +84,7 @@ export async function GET(request: NextRequest) {
        LEFT JOIN "trucks" tt ON tt."id"=e."toTruckId"
        LEFT JOIN "trailers" ttr ON ttr."id"=e."toTrailerId"
        WHERE ($1::text IS NULL OR e."tireId"=$1) AND ($2::text IS NULL OR e."jobCardId"=$2)
-       ORDER BY e."eventAt" DESC LIMIT 500`, tireId, jobCardId
+       ORDER BY e."eventAt" DESC LIMIT 500`, nullableText(tireId), nullableText(jobCardId)
     )
     return NextResponse.json({ events: rows })
   } catch (error) {
