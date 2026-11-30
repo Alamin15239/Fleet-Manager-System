@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireRolePermission } from '@/lib/permission-middleware'
 import { getOrCreateOpenJobCard } from '@/lib/tire-lifecycle'
+import { param } from '@prisma/orm-postgres/relational-core/expression'
+
+const nullableText = (value: string | null | undefined) => value == null ? param(null, { codecId: 'pg/text@1' }) : value
+const nullableFloat = (value: number | null | undefined) => value == null ? param(null, { codecId: 'pg/float8@1' }) : value
 
 async function ensureInventorySchema() {
   await db.$executeRawUnsafe(`
@@ -75,8 +79,8 @@ export async function POST(request: NextRequest) {
       const rows = await db.$queryRawUnsafe<any[]>(`
         INSERT INTO "inventory_items" ("id","name","partNumber","category","unit","oilGrade","reorderLevel")
         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-        id, name, body.partNumber || null, body.category || 'GENERAL', body.unit || 'pcs',
-        body.oilGrade || null, Math.max(0, Number(body.reorderLevel) || 0))
+        id, name, nullableText(body.partNumber || null), body.category || 'GENERAL', body.unit || 'pcs',
+        nullableText(body.oilGrade || null), Math.max(0, Number(body.reorderLevel) || 0))
       return NextResponse.json({ item: rows[0] }, { status: 201 })
     }
     if (body.action === 'updateItem') {
@@ -93,7 +97,7 @@ export async function POST(request: NextRequest) {
         UPDATE "inventory_items"
         SET "name"=$2,"partNumber"=$3,"category"=$4,"unit"=$5,"oilGrade"=$6,"reorderLevel"=$7,"updatedAt"=$8::timestamp(3)
         WHERE "id"=$1 RETURNING *
-      `, itemId, name, partNumber, category, unit, oilGrade, reorderLevel, now.toISOString())
+      `, itemId, name, nullableText(partNumber), category, unit, nullableText(oilGrade), reorderLevel, now.toISOString())
       if (!rows.length) return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 })
       return NextResponse.json({ item: rows[0] })
     }
@@ -188,9 +192,10 @@ export async function POST(request: NextRequest) {
         INSERT INTO "inventory_transactions"
         ("id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","unitCost","notes","createdById","sourceType","sourceId")
         VALUES ($1,$2,$3,$4,$5::timestamp(3),$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-        id, body.itemId, type, quantity, transactionDate.toISOString(), body.reference || null,
-        normalizedVehicleType || (body.vehicleType ? String(body.vehicleType).toLowerCase() : null) || null, vehicleId || body.vehicleId || null,
-        jobCardId, resolvedUnitCost, body.notes || null, user.id, type === 'ISSUE' ? 'SPARE_PARTS' : null, type === 'ISSUE' ? id : null)
+        id, body.itemId, type, quantity, transactionDate.toISOString(), nullableText(body.reference || null),
+        nullableText(normalizedVehicleType || (body.vehicleType ? String(body.vehicleType).toLowerCase() : null) || null), nullableText(vehicleId || body.vehicleId || null),
+        nullableText(jobCardId), nullableFloat(resolvedUnitCost), nullableText(body.notes || null), user.id,
+        nullableText(type === 'ISSUE' ? 'SPARE_PARTS' : null), nullableText(type === 'ISSUE' ? id : null))
       if (type === 'ISSUE' && jobCardId) {
         const card = await tx.workshopJobCard.findUnique({ where: { id: jobCardId } })
         if (!card) throw new Error('Job Card could not be found after linking spare-parts issue')
@@ -240,7 +245,7 @@ export async function PATCH(request: NextRequest) {
         UPDATE "inventory_items"
         SET "name"=$2,"partNumber"=$3,"category"=$4,"unit"=$5,"oilGrade"=$6,"reorderLevel"=$7,"updatedAt"=$8::timestamp(3)
         WHERE "id"=$1 RETURNING *
-      `, itemId, name, partNumber, category, unit, oilGrade, reorderLevel, new Date().toISOString())
+      `, itemId, name, nullableText(partNumber), category, unit, nullableText(oilGrade), reorderLevel, new Date().toISOString())
       if (!rows.length) return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 })
       return NextResponse.json({ item: rows[0], updatedBy: user.id })
     }
@@ -346,9 +351,9 @@ export async function PATCH(request: NextRequest) {
             "vehicleType"=$6,"vehicleId"=$7,"unitCost"=$8,"notes"=$9,"jobCardId"=$10
         WHERE "id"=$1 RETURNING *`,
         transactionId, itemId, quantity, transactionDate.toISOString(),
-        body.reference ? String(body.reference).trim() : null,
-        vehicleType, vehicleId, resolvedUnitCost,
-        body.notes ? String(body.notes).trim() : null, resolvedJobCardId)
+        nullableText(body.reference ? String(body.reference).trim() : null),
+        vehicleType, vehicleId, nullableFloat(resolvedUnitCost),
+        nullableText(body.notes ? String(body.notes).trim() : null), nullableText(resolvedJobCardId))
       return updated[0]
     }, { timeout: 30000, maxWait: 10000 })
     return NextResponse.json({ transaction: result, updatedBy: user.id })
