@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto'
+import { nullableFloat, nullableText } from '@/lib/prisma-raw-params'
 
 type InventoryLine = { type?: string; inventoryItemId?: string | null; description?: string; quantity?: number; unitCost?: number | null; sourceId?: string; sourceType?: string }
 
@@ -59,8 +60,8 @@ export async function reconcileJobCardInventory(tx: any, args: {
          VALUES ($1,$2,'ISSUE',$3,$4::timestamp(3),$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
         `itx_${randomUUID()}`, line.inventoryItemId, qty, transactionDate,
         `Job card ${args.jobCardId}`, args.vehicleType, args.vehicleId, args.jobCardId,
-        line.unitCost == null ? null : Number(line.unitCost), line.description || 'Job card part issue', args.userId,
-        line.sourceType || null, line.sourceId || null
+        nullableFloat(line.unitCost == null ? null : Number(line.unitCost)), line.description || 'Job card part issue', args.userId,
+        nullableText(line.sourceType || null), nullableText(line.sourceId || null)
       )
     }
   }
@@ -103,7 +104,7 @@ export async function reconcileOilChangeInventory(tx: any, args: OilChangeInvent
       `INSERT INTO "inventory_transactions" ("id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","notes","createdById","sourceType","sourceId")
        VALUES ($1,$2,'CUSTOMER_RETURN',$3,$4::timestamp(3),$5,'truck',$6,$7,$8,$9,'OIL_CHANGE',$10)`,
       `itx_${randomUUID()}`, row.itemId, qty, transactionDate,
-      `Oil change ${args.maintenanceId}`, args.previousVehicleId ?? args.vehicleId, args.previousJobCardId ?? null,
+      `Oil change ${args.maintenanceId}`, args.previousVehicleId ?? args.vehicleId, nullableText(args.previousJobCardId ?? null),
       'Automatic reversal of previous oil issue', args.userId, args.maintenanceId
     )
   }
@@ -129,7 +130,7 @@ export async function reconcileOilChangeInventory(tx: any, args: OilChangeInvent
     `INSERT INTO "inventory_transactions" ("id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","notes","createdById","sourceType","sourceId")
      VALUES ($1,$2,'ISSUE',$3,$4::timestamp(3),$5,'truck',$6,$7,$8,$9,'OIL_CHANGE',$10)`,
     `itx_${randomUUID()}`, args.inventoryItemId, qty, transactionDate,
-    `Oil change ${args.maintenanceId}`, args.vehicleId, args.jobCardId ?? null,
+    `Oil change ${args.maintenanceId}`, args.vehicleId, nullableText(args.jobCardId ?? null),
     'Oil consumed during oil change', args.userId, args.maintenanceId
   )
 }
