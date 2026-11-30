@@ -126,7 +126,7 @@
     "react-syntax-highlighter": "^15.6.1",
     "recharts": "^2.15.4",
     "resend": "^6.0.2",
-    "sharp": "^0.34.3",
+    "sharp": "^0.35.6",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1",
     "sonner": "^2.0.6",
