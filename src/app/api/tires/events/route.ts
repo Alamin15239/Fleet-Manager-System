@@ -73,7 +73,9 @@ export async function GET(request: NextRequest) {
     const jobCardId = searchParams.get('jobCardId')
     await db.$transaction(async tx => ensureTireLifecycleTables(tx))
     const rows = await db.$queryRawUnsafe(
-      `SELECT e.*, t."tireSize",t."manufacturer",t."serialNumber",t."internalCode",
+      `SELECT e."id",e."tireId",e."eventType",e."eventAt",e."fromTruckId",e."fromTrailerId",e."toTruckId",e."toTrailerId",
+         e."fromPosition",e."toPosition",e."driverNameSnapshot",e."reason",e."damageType",e."evidenceUrl",
+         t."tireSize",t."manufacturer",t."serialNumber",t."internalCode",
          COALESCE(ft."licensePlate",ftr."number") AS "fromVehicleLabel",
          COALESCE(tt."licensePlate",ttr."number") AS "toVehicleLabel"
        FROM "tire_lifecycle_events" e JOIN "tires" t ON t."id"=e."tireId"
