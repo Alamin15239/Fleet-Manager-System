@@ -26,7 +26,7 @@ describe('Microsoft Graph error diagnostics', () => {
   it('bounds and normalizes Microsoft error messages', () => {
     const summary = summarizeGraphErrorResponse({
       status: 400,
-      body: JSON.stringify({ error: { code: 'BadRequest', message: 'Line one\\nLine two ' + 'x'.repeat(300) } }),
+      body: JSON.stringify({ error: { code: 'BadRequest', message: 'Line one\nLine two ' + 'x'.repeat(300) } }),
     })
     expect(summary).toContain('message=Line one Line two')
     expect(summary.length).toBeLessThan(250)
