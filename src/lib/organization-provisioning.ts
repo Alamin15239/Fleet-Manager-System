@@ -209,6 +209,22 @@ export async function getPrismaWorkspaceStorageUsage(): Promise<PrismaWorkspaceS
   }
 }
 
+async function listPrismaProjectDatabaseById(projectId: string, databaseId: string) {
+  let cursor: string | null = null
+  for (let page = 0; page < 100; page++) {
+    const query = new URLSearchParams({ limit: '100' })
+    if (cursor) query.set('cursor', cursor)
+    const result = await prismaApi<{ data?: PrismaDatabase[]; pagination?: { nextCursor?: string | null; hasMore?: boolean } }>(
+      `/projects/${encodeURIComponent(projectId)}/databases?${query.toString()}`
+    )
+    const found = result.data?.find((database) => database.id === databaseId)
+    if (found) return found
+    if (!result.pagination?.hasMore || !result.pagination.nextCursor) return null
+    cursor = result.pagination.nextCursor
+  }
+  throw new Error('Prisma has too many databases to safely verify this organization workspace. Contact support before retrying.')
+}
+
 async function listPrismaProjectDatabases(projectId: string, logicalId: string) {
   let cursor: string | null = null
   for (let page = 0; page < 100; page++) {
@@ -301,23 +317,19 @@ async function createPrismaDatabase(organization: ProvisioningOrganization): Pro
 }
 
 async function createPrismaConnectionForExistingDatabase(databaseId: string, organization: ProvisioningOrganization) {
-  const result = await prismaApi<{ data?: PrismaDatabase }>(`/databases/${encodeURIComponent(databaseId)}`)
-  const database = await waitForPrismaDatabase(databaseId, result.data)
-  if (!database.project?.id || database.project.id !== prismaProjectId()) {
-    throw new Error('Prisma could not verify that the saved database belongs to the configured tenant project.')
+  const projectId = prismaProjectId()
+  const projectDatabase = await listPrismaProjectDatabaseById(projectId, databaseId)
+  if (!projectDatabase) {
+    throw new Error('Prisma could not find the saved organization database inside the configured tenant project.')
   }
+  const database = await waitForPrismaDatabase(databaseId, projectDatabase)
   return { databaseId, ...(await createPrismaConnection(database, organization)) }
 }
 
 export async function deletePrismaOrganizationDatabase(databaseId: string) {
   const projectId = prismaProjectId()
-  const databaseResult = await prismaApi<{ data?: PrismaDatabase }>(`/databases/${encodeURIComponent(databaseId)}`)
-    .catch((error) => {
-      if (error instanceof Error && /HTTP 404\b/.test(error.message)) return null
-      throw error
-    })
-  if (!databaseResult) return
-  if (!databaseResult.data?.project?.id || databaseResult.data.project.id !== projectId) {
+  const projectDatabase = await listPrismaProjectDatabaseById(projectId, databaseId)
+  if (!projectDatabase) {
     throw new Error('Prisma could not verify that this database belongs to the configured tenant project; it was not deleted.')
   }
   const response = await fetch(`https://api.prisma.io/v1/databases/${encodeURIComponent(databaseId)}`, {
