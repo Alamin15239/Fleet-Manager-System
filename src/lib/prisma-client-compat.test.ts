@@ -60,6 +60,8 @@ describe('rawResultColumns', () => {
       .toEqual({ database_name: 'pg/text@1', size_bytes: 'pg/text@1' })
     expect(rawResultColumns('SELECT "id" FROM "organizations" WHERE "isPrimary" = TRUE'))
       .toEqual({ id: 'pg/text@1' })
+    expect(rawResultColumns('UPDATE "inventory_items" SET "name" = $1 WHERE "id" = $2 RETURNING "id","name"'))
+      .toEqual({ id: 'pg/text@1', name: 'pg/text@1' })
   })
 
   it('supports scalar SELECT statements without a FROM clause', () => {

@@ -75,7 +75,8 @@ export async function POST(request: NextRequest) {
       const id = `inv_${crypto.randomUUID()}`
       const rows = await db.$queryRawUnsafe<any[]>(`
         INSERT INTO "inventory_items" ("id","name","partNumber","category","unit","oilGrade","reorderLevel")
-        VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        VALUES ($1,$2,$3,$4,$5,$6,$7)
+        RETURNING "id","name","partNumber","category","unit","oilGrade","reorderLevel","createdAt","updatedAt"`,
         id, name, nullableText(body.partNumber || null), body.category || 'GENERAL', body.unit || 'pcs',
         nullableText(body.oilGrade || null), Math.max(0, Number(body.reorderLevel) || 0))
       return NextResponse.json({ item: rows[0] }, { status: 201 })
@@ -93,7 +94,7 @@ export async function POST(request: NextRequest) {
       const rows = await db.$queryRawUnsafe<any[]>(`
         UPDATE "inventory_items"
         SET "name"=$2,"partNumber"=$3,"category"=$4,"unit"=$5,"oilGrade"=$6,"reorderLevel"=$7,"updatedAt"=$8::timestamp(3)
-        WHERE "id"=$1 RETURNING *
+        WHERE "id"=$1 RETURNING "id","name","partNumber","category","unit","oilGrade","reorderLevel","createdAt","updatedAt"
       `, itemId, name, nullableText(partNumber), category, unit, nullableText(oilGrade), reorderLevel, now.toISOString())
       if (!rows.length) return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 })
       return NextResponse.json({ item: rows[0] })
@@ -123,7 +124,7 @@ export async function POST(request: NextRequest) {
         const currentQty = Number(balance[0]?.qty || 0)
         const delta = targetQty - currentQty
         if (Math.abs(delta) < 0.000001) return { changed: false, quantity: currentQty }
-        await tx.$queryRawUnsafe(`
+        await tx.$executeRawUnsafe(`
           INSERT INTO "inventory_transactions"
           ("id","itemId","type","quantity","transactionDate","reference","notes","createdById")
           VALUES ($1,$2,$3,$4,$5::timestamp(3),$6,$7,$8)`,
@@ -188,7 +189,8 @@ export async function POST(request: NextRequest) {
       const inserted = await tx.$queryRawUnsafe<any[]>(`
         INSERT INTO "inventory_transactions"
         ("id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","unitCost","notes","createdById","sourceType","sourceId")
-        VALUES ($1,$2,$3,$4,$5::timestamp(3),$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+        VALUES ($1,$2,$3,$4,$5::timestamp(3),$6,$7,$8,$9,$10,$11,$12,$13,$14)
+        RETURNING "id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","unitCost","notes","createdById","sourceType","sourceId","createdAt"`,
         id, body.itemId, type, quantity, transactionDate.toISOString(), nullableText(body.reference || null),
         nullableText(normalizedVehicleType || (body.vehicleType ? String(body.vehicleType).toLowerCase() : null) || null), nullableText(vehicleId || body.vehicleId || null),
         nullableText(jobCardId), nullableFloat(resolvedUnitCost), nullableText(body.notes || null), user.id,
@@ -241,7 +243,7 @@ export async function PATCH(request: NextRequest) {
       const rows = await db.$queryRawUnsafe<any[]>(`
         UPDATE "inventory_items"
         SET "name"=$2,"partNumber"=$3,"category"=$4,"unit"=$5,"oilGrade"=$6,"reorderLevel"=$7,"updatedAt"=$8::timestamp(3)
-        WHERE "id"=$1 RETURNING *
+        WHERE "id"=$1 RETURNING "id","name","partNumber","category","unit","oilGrade","reorderLevel","createdAt","updatedAt"
       `, itemId, name, nullableText(partNumber), category, unit, nullableText(oilGrade), reorderLevel, new Date().toISOString())
       if (!rows.length) return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 })
       return NextResponse.json({ item: rows[0], updatedBy: user.id })
@@ -346,7 +348,7 @@ export async function PATCH(request: NextRequest) {
         UPDATE "inventory_transactions"
         SET "itemId"=$2,"quantity"=$3,"transactionDate"=$4::timestamp(3),"reference"=$5,
             "vehicleType"=$6,"vehicleId"=$7,"unitCost"=$8,"notes"=$9,"jobCardId"=$10
-        WHERE "id"=$1 RETURNING *`,
+        WHERE "id"=$1 RETURNING "id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","unitCost","notes","createdById","sourceType","sourceId","createdAt"`,
         transactionId, itemId, quantity, transactionDate.toISOString(),
         nullableText(body.reference ? String(body.reference).trim() : null),
         vehicleType, vehicleId, nullableFloat(resolvedUnitCost),

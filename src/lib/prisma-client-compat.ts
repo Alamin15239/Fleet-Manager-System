@@ -497,11 +497,12 @@ function rawTag(client: OrmClient, strings: TemplateStringsArray, values: unknow
  */
 
 
-function rawUnsafe(sql: string, values: unknown[], returnsRows = true) {
+function rawUnsafe(sql: string, values: unknown[], returnsRows?: boolean) {
   const template = toUnsafeSqlTemplate(sql, values)
+  const shouldReturnRows = returnsRows ?? /\b(?:SELECT|RETURNING)\b/i.test(sql)
   return (client: OrmClient) => {
     const statement = client.raw.sql(template.strings, ...template.values)
-    return returnsRows
+    return shouldReturnRows
       ? statement.returnsRow(rawResultColumns(sql)).build()
       : statement.affectedCount().build()
   }

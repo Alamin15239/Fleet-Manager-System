@@ -149,9 +149,10 @@ export function rawResultColumns(sql: string): Record<string, string> {
   // PostgreSQL permits scalar SELECT statements without FROM, e.g.
   // SELECT current_database(), pg_database_size(current_database()).
   // Capture the projection up to FROM when present, otherwise to the end.
-  const match = sql.match(/\bselect\b([\s\S]*?)(?:\bfrom\b|$)/i)
-  if (!match) throw new Error('Raw SQL must contain a SELECT statement')
-  const projection = match[1].replace(/;\s*$/, '').trim()
+  const selectMatch = sql.match(/\bselect\b([\s\S]*?)(?:\bfrom\b|$)/i)
+  const returningMatch = sql.match(/\breturning\b([\s\S]*?)(?:;\s*$|$)/i)
+  const projection = (selectMatch?.[1] ?? returningMatch?.[1])?.replace(/;\s*$/, '').trim()
+  if (!projection) throw new Error('Raw SQL must contain a SELECT or RETURNING projection')
   const expressions: string[] = []
   let current = ''
   let depth = 0
