@@ -42,6 +42,12 @@ describe('toUnsafeSqlTemplate', () => {
     expect(result.values).toEqual(['2026-11-30T12:34:56.789Z'])
   })
 
+  it('normalizes undefined nullable values to SQL NULL', () => {
+    const result = toUnsafeSqlTemplate('SELECT $1::text', [undefined])
+
+    expect(result.values).toEqual([null])
+  })
+
   it('rejects missing parameter values', () => {
     expect(() => toUnsafeSqlTemplate('SELECT $2', ['only-one']))
       .toThrow('Raw SQL placeholder $2 has no matching parameter value')

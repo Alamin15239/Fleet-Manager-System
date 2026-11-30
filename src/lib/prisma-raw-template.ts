@@ -119,7 +119,7 @@ export function toUnsafeSqlTemplate(sql: string, values: unknown[]): {
         segments.push(current)
         current = ''
         const value = values[parameterIndex - 1]
-        parameters.push(value instanceof Date ? value.toISOString() : value)
+        parameters.push(value instanceof Date ? value.toISOString() : value === undefined ? null : value)
         index += placeholder.length + 1
         continue
       }
