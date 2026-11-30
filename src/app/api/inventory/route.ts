@@ -2,10 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireRolePermission } from '@/lib/permission-middleware'
 import { getOrCreateOpenJobCard } from '@/lib/tire-lifecycle'
-import { param } from '@prisma/orm-postgres/relational-core/expression'
-
-const nullableText = (value: string | null | undefined) => value == null ? param(null, { codecId: 'pg/text@1' }) : value
-const nullableFloat = (value: number | null | undefined) => value == null ? param(null, { codecId: 'pg/float8@1' }) : value
+import { nullableFloat, nullableText } from '@/lib/prisma-raw-params'
 
 async function ensureInventorySchema() {
   await db.$executeRawUnsafe(`
