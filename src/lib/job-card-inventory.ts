@@ -27,6 +27,7 @@ export async function reconcileJobCardInventory(tx: any, args: {
   vehicleId: string; transactionDate: Date; userId: string
 }) {
   await ensureInventoryTables(tx)
+  const transactionDate = args.transactionDate.toISOString()
   const previous = await tx.$queryRawUnsafe(
     `SELECT "itemId", SUM(CASE WHEN "type"='ISSUE' THEN "quantity" WHEN "type"='CUSTOMER_RETURN' THEN -"quantity" ELSE 0 END)::float AS qty
      FROM "inventory_transactions" WHERE "jobCardId"=$1 GROUP BY "itemId" HAVING SUM(CASE WHEN "type"='ISSUE' THEN "quantity" WHEN "type"='CUSTOMER_RETURN' THEN -"quantity" ELSE 0 END)>0`,
@@ -35,8 +36,8 @@ export async function reconcileJobCardInventory(tx: any, args: {
   for (const row of previous) {
     const qty = Number(row.qty)
     if (qty > 0) await tx.$executeRawUnsafe(`INSERT INTO "inventory_transactions" ("id","itemId","type","quantity","transactionDate","reference","jobCardId","notes","createdById")
-       VALUES ($1,$2,'CUSTOMER_RETURN',$3,$4,$5,$6,$7,$8)`,
-      `itx_${randomUUID()}`, row.itemId, qty, args.transactionDate, `Job card ${args.jobCardId}`,
+       VALUES ($1,$2,'CUSTOMER_RETURN',$3,$4::timestamp(3),$5,$6,$7,$8)`,
+      `itx_${randomUUID()}`, row.itemId, qty, transactionDate, `Job card ${args.jobCardId}`,
       args.jobCardId, 'Automatic reversal of previous job-card issue', args.userId
     )
   }
@@ -55,8 +56,8 @@ export async function reconcileJobCardInventory(tx: any, args: {
       )
       if (Number(balance[0]?.qty || 0) + 0.000001 < qty) throw new Error(`Insufficient stock for ${line.description || 'selected part'}`)
       await tx.$executeRawUnsafe(`INSERT INTO "inventory_transactions" ("id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","unitCost","notes","createdById","sourceType","sourceId")
-         VALUES ($1,$2,'ISSUE',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-        `itx_${randomUUID()}`, line.inventoryItemId, qty, args.transactionDate,
+         VALUES ($1,$2,'ISSUE',$3,$4::timestamp(3),$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        `itx_${randomUUID()}`, line.inventoryItemId, qty, transactionDate,
         `Job card ${args.jobCardId}`, args.vehicleType, args.vehicleId, args.jobCardId,
         line.unitCost == null ? null : Number(line.unitCost), line.description || 'Job card part issue', args.userId,
         line.sourceType || null, line.sourceId || null
@@ -83,6 +84,7 @@ type OilChangeInventoryArgs = {
  */
 export async function reconcileOilChangeInventory(tx: any, args: OilChangeInventoryArgs) {
   await ensureInventoryTables(tx)
+  const transactionDate = args.transactionDate.toISOString()
   await tx.$executeRawUnsafe(`ALTER TABLE "inventory_transactions" ADD COLUMN IF NOT EXISTS "sourceType" TEXT`)
   await tx.$executeRawUnsafe(`ALTER TABLE "inventory_transactions" ADD COLUMN IF NOT EXISTS "sourceId" TEXT`)
 
@@ -99,8 +101,8 @@ export async function reconcileOilChangeInventory(tx: any, args: OilChangeInvent
     if (qty <= 0) continue
     await tx.$executeRawUnsafe(
       `INSERT INTO "inventory_transactions" ("id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","notes","createdById","sourceType","sourceId")
-       VALUES ($1,$2,'CUSTOMER_RETURN',$3,$4,$5,'truck',$6,$7,$8,$9,'OIL_CHANGE',$10)`,
-      `itx_${randomUUID()}`, row.itemId, qty, args.transactionDate,
+       VALUES ($1,$2,'CUSTOMER_RETURN',$3,$4::timestamp(3),$5,'truck',$6,$7,$8,$9,'OIL_CHANGE',$10)`,
+      `itx_${randomUUID()}`, row.itemId, qty, transactionDate,
       `Oil change ${args.maintenanceId}`, args.previousVehicleId ?? args.vehicleId, args.previousJobCardId ?? null,
       'Automatic reversal of previous oil issue', args.userId, args.maintenanceId
     )
@@ -125,8 +127,8 @@ export async function reconcileOilChangeInventory(tx: any, args: OilChangeInvent
 
   await tx.$executeRawUnsafe(
     `INSERT INTO "inventory_transactions" ("id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","notes","createdById","sourceType","sourceId")
-     VALUES ($1,$2,'ISSUE',$3,$4,$5,'truck',$6,$7,$8,$9,'OIL_CHANGE',$10)`,
-    `itx_${randomUUID()}`, args.inventoryItemId, qty, args.transactionDate,
+     VALUES ($1,$2,'ISSUE',$3,$4::timestamp(3),$5,'truck',$6,$7,$8,$9,'OIL_CHANGE',$10)`,
+    `itx_${randomUUID()}`, args.inventoryItemId, qty, transactionDate,
     `Oil change ${args.maintenanceId}`, args.vehicleId, args.jobCardId ?? null,
     'Oil consumed during oil change', args.userId, args.maintenanceId
   )
