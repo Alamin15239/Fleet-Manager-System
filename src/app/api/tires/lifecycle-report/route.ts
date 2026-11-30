@@ -11,7 +11,6 @@ export async function GET(request: NextRequest) {
     // The lifecycle report can be opened directly, before /api/tires has run.
     // Ensure its idempotent lifecycle tables/columns exist before any report query.
     await db.$transaction(async tx => ensureTireLifecycleTables(tx), { timeout: 120000 })
-
     const [summaryRows, eventSummaryRows, inventory, damageByDriver, damageByReason, damageByVehicle, vehicleUsage, tireLife, purchaseBySupplier, inspectionDue, averageLife] = await Promise.all([
       db.$queryRawUnsafe<any[]>(`SELECT
         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "lifecycleStatus"='STOCK')::int AS "inStock",
