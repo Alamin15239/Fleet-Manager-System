@@ -54,7 +54,6 @@ export async function POST(request: NextRequest) {
     const userAgent = clean(request.headers.get('user-agent'), 1000)
     const device = parseUserAgent(userAgent)
     const ipAddress = getIp(request)
-    const now = new Date()
     const location = {
       country: headerValue(request, ['x-vercel-ip-country', 'cf-ipcountry']),
       region: headerValue(request, ['x-vercel-ip-country-region', 'x-vercel-ip-region']),
@@ -76,10 +75,10 @@ export async function POST(request: NextRequest) {
         "deviceType","startedAt","lastSeenAt","endedAt","pageViews","isBot","isIdle"
       ) VALUES (
         $1,$2,$3,$4,NULLIF($5,''),$6,
-        CASE WHEN $7='pageview' THEN jsonb_build_array(jsonb_build_object('path',$6,'at',($8::text))) ELSE '[]'::jsonb END,
-        NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),NULLIF($13,''),NULLIF($14,''),NULLIF($15,''),NULLIF($16,''),NULLIF($17,''),
-        NULLIF($18,'')::double precision,NULLIF($19,'')::double precision,$20,$21,$22,$23,
-        ($8::text)::timestamp,($8::text)::timestamp,NULL,CASE WHEN $7='pageview' THEN 1 ELSE 0 END,$24::boolean,$25::boolean
+        CASE WHEN $7='pageview' THEN jsonb_build_array(jsonb_build_object('path',$6,'at',(CURRENT_TIMESTAMP::text))) ELSE '[]'::jsonb END,
+        NULLIF($8,''),NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),NULLIF($13,''),NULLIF($14,''),NULLIF($15,''),NULLIF($16,''),
+        NULLIF($17,'')::double precision,NULLIF($18,'')::double precision,$19,$20,$21,$22,
+        CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,NULL,CASE WHEN $7='pageview' THEN 1 ELSE 0 END,$23::boolean,$24::boolean
       )
       ON CONFLICT ("sessionId") DO UPDATE SET
         "visitorId"=EXCLUDED."visitorId",
@@ -123,7 +122,7 @@ export async function POST(request: NextRequest) {
         "isBot"=EXCLUDED."isBot",
         "isIdle"=EXCLUDED."isIdle"`,
       `visitor_${randomUUID()}`, visitorId, sessionId, domain, userId || '', pagePath,
-      eventType, now.toISOString().slice(0, 23).replace('T', ' '),
+      eventType,
       clean(body.referrer, 1000), clean(body.source, 200), clean(body.medium, 200),
       clean(body.campaign, 200), ipAddress || '', location.country || '',
       location.region || '', location.city || '', location.timezone || '',
