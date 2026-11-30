@@ -131,8 +131,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       }
     })
 
-    // This check runs before any Neon API call. The original fleet database is
-    // never eligible for deletion.
+    // The original Fleet Manager database is never eligible for deletion.
     if (!organization || organization.isPrimary) {
       return NextResponse.json({ error: 'Organization not found' }, { status: 404 })
     }
@@ -140,7 +139,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       return NextResponse.json({ error: 'Wait for organization setup to finish before deleting it.' }, { status: 409 })
     }
 
-    const provider = organization.databaseProvider || 'NEON'
+    const provider = organization.databaseProvider || 'UNKNOWN'
     if (provider === 'PRISMA') {
       if (!organization.prismaDatabaseId && (organization.schemaReady || organization.encryptedDatabaseUrl)) {
         return NextResponse.json({
@@ -158,8 +157,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
         }
       }
     } else {
-      // Neon has been retired. Never call the deleted provider or discard legacy
-      // connection metadata automatically; require an explicit recovery/migration.
+      // Reject unknown or legacy provider metadata without deleting its organization record.
       return NextResponse.json({
         error: 'This organization still has legacy non-Prisma database metadata. Recover or migrate its database before deleting the organization.'
       }, { status: 409 })
