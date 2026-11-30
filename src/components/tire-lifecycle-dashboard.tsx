@@ -73,16 +73,17 @@ export default function TireLifecycleDashboard() {
       const tireUrl = search.trim()
         ? `/api/tires?limit=100&search=${encodeURIComponent(search.trim())}`
         : '/api/tires?limit=1000'
-      const [tiresRes, vehiclesRes, reportRes, eventsRes] = await Promise.all([
-        apiGet(tireUrl),
+      const tiresRes = await apiGet(tireUrl)
+      const tiresData = await tiresRes.json()
+      if (!tiresRes.ok) throw new Error(tiresData.error || 'Could not load tires')
+      const [vehiclesRes, reportRes, eventsRes] = await Promise.all([
         apiGet('/api/tires/lifecycle-vehicles'),
         apiGet('/api/tires/lifecycle-report'),
         apiGet('/api/tires/events')
       ])
-      const [tiresData, vehiclesData, reportData, eventsData] = await Promise.all([
-        tiresRes.json(), vehiclesRes.json(), reportRes.json(), eventsRes.json()
+      const [vehiclesData, reportData, eventsData] = await Promise.all([
+        vehiclesRes.json(), reportRes.json(), eventsRes.json()
       ])
-      if (!tiresRes.ok) throw new Error(tiresData.error || 'Could not load tires')
       if (!vehiclesRes.ok) throw new Error(vehiclesData.error || 'Could not load vehicles')
       if (!reportRes.ok) throw new Error(reportData.error || 'Could not load tire reports')
       if (!eventsRes.ok) throw new Error(eventsData.error || 'Could not load tire history')

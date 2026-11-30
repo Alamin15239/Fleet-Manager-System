@@ -71,7 +71,6 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const tireId = searchParams.get('tireId')
     const jobCardId = searchParams.get('jobCardId')
-    await db.$transaction(async tx => ensureTireLifecycleTables(tx))
     const rows = await db.$queryRawUnsafe(
       `SELECT e."id",e."tireId",e."eventType",e."eventAt",e."fromTruckId",e."fromTrailerId",e."toTruckId",e."toTrailerId",
          e."fromPosition",e."toPosition",e."driverNameSnapshot",e."reason",e."damageType",e."evidenceUrl",

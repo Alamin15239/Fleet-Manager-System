@@ -1,16 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requirePermission } from '@/lib/permission-middleware'
-import { ensureTireLifecycleTables } from '@/lib/tire-lifecycle'
 
 export async function GET(request: NextRequest) {
   const auth = await requirePermission(request, 'tire-management', 'read')
   if (auth instanceof NextResponse) return auth
 
   try {
-    // The lifecycle report can be opened directly, before /api/tires has run.
-    // Ensure its idempotent lifecycle tables/columns exist before any report query.
-    await db.$transaction(async tx => ensureTireLifecycleTables(tx), { timeout: 120000 })
     const [summaryRows, eventSummaryRows, inventory, damageByDriver, damageByReason, damageByVehicle, vehicleUsage, tireLife, purchaseBySupplier, inspectionDue, averageLife] = await Promise.all([
       db.$queryRawUnsafe<any[]>(`SELECT
         COUNT(*) FILTER (WHERE "deletedAt" IS NULL AND "lifecycleStatus"='STOCK')::int AS "inStock",
