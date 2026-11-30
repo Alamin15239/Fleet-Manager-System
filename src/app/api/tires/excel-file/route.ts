@@ -9,6 +9,7 @@ export async function GET(request: NextRequest) {
     await requireRolePermission(request, 'tire-management', 'read')
     
     const tires = await db.tire.findMany({
+      include: { truck: { select: { licensePlate: true } } },
       orderBy: { createdAt: 'desc' }
     })
 

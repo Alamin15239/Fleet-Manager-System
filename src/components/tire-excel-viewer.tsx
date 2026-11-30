@@ -15,7 +15,9 @@ interface Tire {
   id: string
   tireSize: string
   plateNumber: string | null
+  trailerNumber: string | null
   driverName: string | null
+  truck?: { licensePlate: string | null } | null
   quantity: number
   serialNumber: string | null
   createdAt: string
@@ -84,7 +86,9 @@ export default function TireExcelViewer() {
     Object.entries(filters).forEach(([key, value]) => {
       if (value && value !== 'all') {
         filtered = filtered.filter(tire => {
-          const tireValue = tire[key as keyof Tire]
+          const tireValue = key === 'plateNumber'
+            ? (tire.trailerNumber || tire.plateNumber || tire.truck?.licensePlate)
+            : tire[key as keyof Tire]
           if (tireValue === null || tireValue === undefined) return false
           return tireValue.toString().toLowerCase().includes(value.toLowerCase())
         })
@@ -96,7 +100,7 @@ export default function TireExcelViewer() {
 
   const uniqueValues = {
     tireSize: [...new Set(tires.map(t => t.tireSize).filter(value => value?.trim()))],
-    plateNumber: [...new Set(tires.map(t => t.plateNumber).filter((v): v is string => Boolean(v)))],
+    plateNumber: [...new Set(tires.map(t => t.trailerNumber || t.plateNumber || t.truck?.licensePlate).filter((v): v is string => Boolean(v)))],
     driverName: [...new Set(tires.map(t => t.driverName).filter((v): v is string => Boolean(v)))]
   }
 
@@ -148,7 +152,7 @@ export default function TireExcelViewer() {
               <TableHeader>
                 <TableRow className="bg-gray-50">
                   <TableHead><LocalizedText>Tire Size</LocalizedText></TableHead>
-                  <TableHead><LocalizedText>Truck Number</LocalizedText></TableHead>
+                  <TableHead><LocalizedText>Truck / Trailer Number</LocalizedText></TableHead>
                   <TableHead><LocalizedText>Driver Name</LocalizedText></TableHead>
                   <TableHead><LocalizedText>Out Qty</LocalizedText></TableHead>
                   <TableHead><LocalizedText>Serial Number</LocalizedText></TableHead>
@@ -226,7 +230,7 @@ export default function TireExcelViewer() {
                 {filteredTires.map((tire) => (
                   <TableRow key={tire.id}>
                     <TableCell className="font-medium">{formatTireSize(tire.tireSize)}</TableCell>
-                    <TableCell>{tire.plateNumber || '-'}</TableCell>
+                    <TableCell>{tire.trailerNumber || tire.plateNumber || tire.truck?.licensePlate || '-'}</TableCell>
                     <TableCell>{tire.driverName || '-'}</TableCell>
                     <TableCell>{tire.quantity}</TableCell>
                     <TableCell>{tire.serialNumber || '-'}</TableCell>

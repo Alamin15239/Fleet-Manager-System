@@ -11,6 +11,7 @@ export async function GET(request: NextRequest) {
     console.log('Exporting tires for user:', user.id)
     
     const tires = await db.tire.findMany({
+      include: { truck: { select: { licensePlate: true } } },
       orderBy: { createdAt: 'desc' }
     })
     console.log('Found tires:', tires.length)

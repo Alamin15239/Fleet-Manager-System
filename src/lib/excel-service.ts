@@ -12,6 +12,7 @@ export interface TireExcelData {
   serialNumber?: string | null
   notes?: string | null
   createdAt: string | Date
+  truck?: { licensePlate?: string | null } | null
 }
 
 export class ExcelService {
@@ -25,7 +26,7 @@ export class ExcelService {
         'Tire Size': tire.tireSize || '',
         'Manufacturer': tire.manufacturer || '',
         'Origin': tire.origin || '',
-        'Plate Number': tire.plateNumber || '',
+        'Plate Number': tire.plateNumber || tire.truck?.licensePlate || '',
         'Trailer Number': tire.trailerNumber || '',
         'Driver Name': tire.driverName || '',
         'Quantity': tire.quantity || 0,
@@ -85,7 +86,7 @@ export class ExcelService {
       'Tire Size': tire.tireSize,
       'Manufacturer': tire.manufacturer,
       'Origin': tire.origin,
-      'Plate Number': tire.plateNumber || '',
+      'Plate Number': tire.plateNumber || tire.truck?.licensePlate || '',
       'Trailer Number': tire.trailerNumber || '',
       'Driver Name': tire.driverName || '',
       'Quantity': tire.quantity,
