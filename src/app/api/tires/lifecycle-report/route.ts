@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
           WHEN p."startOdometer" IS NULL THEN NULL
           ELSE GREATEST(COALESCE(p."endOdometer",CASE WHEN p."removedAt" IS NULL THEN t."currentMileage" END,p."startOdometer")-p."startOdometer",0) END) AS "totalKm",
         SUM(CASE WHEN p."historicalEndUnknown"=TRUE AND p."removedAt" IS NULL THEN NULL
-          ELSE EXTRACT(EPOCH FROM (COALESCE(p."removedAt",NOW())-p."installedAt"))/86400 END) AS "totalDays"
+          ELSE DATE_PART('epoch',(COALESCE(p."removedAt",NOW())-p."installedAt"))/86400 END) AS "totalDays"
         FROM "tire_usage_periods" p
         LEFT JOIN "trucks" t ON p."vehicleType"='truck' AND t."id"=p."vehicleId"
         LEFT JOIN "trailers" tr ON p."vehicleType"='trailer' AND tr."id"=p."vehicleId"
@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
           WHEN p."startOdometer" IS NULL THEN NULL
           ELSE GREATEST(COALESCE(p."endOdometer",CASE WHEN p."removedAt" IS NULL THEN v."currentMileage" END,p."startOdometer")-p."startOdometer",0) END) AS "lifetimeKm",
         SUM(CASE WHEN p."historicalEndUnknown"=TRUE AND p."removedAt" IS NULL THEN NULL
-          ELSE EXTRACT(EPOCH FROM (COALESCE(p."removedAt",NOW())-p."installedAt"))/86400 END) AS "lifetimeDays"
+          ELSE DATE_PART('epoch',(COALESCE(p."removedAt",NOW())-p."installedAt"))/86400 END) AS "lifetimeDays"
         FROM "tires" t LEFT JOIN "tire_usage_periods" p ON p."tireId"=t."id"
         LEFT JOIN "trucks" v ON p."vehicleType"='truck' AND v."id"=p."vehicleId"
         GROUP BY t."id",t."internalCode",t."tireSize",t."manufacturer"
@@ -84,7 +84,7 @@ export async function GET(request: NextRequest) {
         FROM (
           SELECT t."id",t."manufacturer",t."tireSize",
             SUM(CASE WHEN p."historicalEndUnknown"=TRUE AND p."removedAt" IS NULL THEN NULL
-              ELSE EXTRACT(EPOCH FROM (COALESCE(p."removedAt",NOW())-p."installedAt"))/86400 END) AS "lifetimeDays",
+              ELSE DATE_PART('epoch',(COALESCE(p."removedAt",NOW())-p."installedAt"))/86400 END) AS "lifetimeDays",
             SUM(CASE WHEN p."historicalEndUnknown"=TRUE AND p."removedAt" IS NULL THEN NULL
               WHEN p."startOdometer" IS NULL THEN NULL
               ELSE GREATEST(COALESCE(p."endOdometer",CASE WHEN p."removedAt" IS NULL THEN v."currentMileage" END,p."startOdometer")-p."startOdometer",0) END) AS "lifetimeKm"

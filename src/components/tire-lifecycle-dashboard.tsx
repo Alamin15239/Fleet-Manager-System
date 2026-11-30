@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, AlertTriangle, ArrowLeftRight, CheckCircle2, Loader2, RefreshCw, Wrench } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -38,6 +38,7 @@ export default function TireLifecycleDashboard() {
   const [tireId, setTireId] = useState('')
   const [tireSearch, setTireSearch] = useState('')
   const [tireSearchTotal, setTireSearchTotal] = useState(0)
+  const skipInitialTireSearch = useRef(true)
   const [vehicleId, setVehicleId] = useState('')
   const [position, setPosition] = useState('')
   const [driverName, setDriverName] = useState('')
@@ -104,12 +105,18 @@ export default function TireLifecycleDashboard() {
   // Search the complete tire table instead of limiting lookups to the first 1,000 rows.
   useEffect(() => {
     let active = true
+    const query = tireSearch.trim()
+    if (!query && skipInitialTireSearch.current) {
+      skipInitialTireSearch.current = false
+      return () => { active = false }
+    }
+    if (!query) {
+      void load()
+      return () => { active = false }
+    }
     const timer = setTimeout(async () => {
       try {
-        const query = tireSearch.trim()
-        const url = query
-          ? `/api/tires?limit=100&search=${encodeURIComponent(query)}`
-          : '/api/tires?limit=1000'
+        const url = `/api/tires?limit=100&search=${encodeURIComponent(query)}`
         const response = await apiGet(url)
         const data = await response.json()
         if (!response.ok) throw new Error(data.error || 'Could not search tires')
@@ -123,7 +130,7 @@ export default function TireLifecycleDashboard() {
       }
     }, 250)
     return () => { active = false; clearTimeout(timer) }
-  }, [tireSearch])
+  }, [tireSearch, load])
 
   useEffect(() => {
     if (selectedVehicle?.driverName && !driverName) setDriverName(selectedVehicle.driverName)
