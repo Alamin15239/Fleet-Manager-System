@@ -45,12 +45,13 @@ export async function GET(request: NextRequest) {
       SELECT t."id", t."itemId", t."type", t."quantity", t."transactionDate", t."reference",
         t."vehicleType", t."vehicleId", t."jobCardId", t."unitCost", t."notes",
         t."createdById", t."createdAt", t."sourceType", t."sourceId",
-        i."name" AS "itemName", i."partNumber", i."unit",
+        i."name" AS "itemName", i."partNumber", i."unit", jc."jobNumber" AS "jobCardNumber",
         CASE WHEN LOWER(COALESCE(t."vehicleType",''))='truck' THEN tr."licensePlate"
              WHEN LOWER(COALESCE(t."vehicleType",''))='trailer' THEN tl."number"
              ELSE NULL END AS "vehicleLabel"
       FROM "inventory_transactions" t
       JOIN "inventory_items" i ON i."id"=t."itemId"
+      LEFT JOIN "workshop_job_cards" jc ON jc."id"=t."jobCardId"
       LEFT JOIN "trucks" tr ON LOWER(COALESCE(t."vehicleType",''))='truck' AND tr."id"=t."vehicleId"
       LEFT JOIN "trailers" tl ON LOWER(COALESCE(t."vehicleType",''))='trailer' AND tl."id"=t."vehicleId"
       ORDER BY t."transactionDate" DESC, t."createdAt" DESC LIMIT 500`)
