@@ -45,12 +45,13 @@ export async function GET(request: NextRequest) {
       SELECT t."id", t."itemId", t."type", t."quantity", t."transactionDate", t."reference",
         t."vehicleType", t."vehicleId", t."jobCardId", t."unitCost", t."notes",
         t."createdById", t."createdAt", t."sourceType", t."sourceId",
-        i."name" AS "itemName", i."partNumber", i."unit",
+        i."name" AS "itemName", i."partNumber", i."unit", jc."jobNumber" AS "jobCardNumber",
         CASE WHEN LOWER(COALESCE(t."vehicleType",''))='truck' THEN tr."licensePlate"
              WHEN LOWER(COALESCE(t."vehicleType",''))='trailer' THEN tl."number"
              ELSE NULL END AS "vehicleLabel"
       FROM "inventory_transactions" t
       JOIN "inventory_items" i ON i."id"=t."itemId"
+      LEFT JOIN "workshop_job_cards" jc ON jc."id"=t."jobCardId"
       LEFT JOIN "trucks" tr ON LOWER(COALESCE(t."vehicleType",''))='truck' AND tr."id"=t."vehicleId"
       LEFT JOIN "trailers" tl ON LOWER(COALESCE(t."vehicleType",''))='trailer' AND tl."id"=t."vehicleId"
       ORDER BY t."transactionDate" DESC, t."createdAt" DESC LIMIT 500`)
@@ -90,9 +91,9 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Enter a part name, category, unit and valid reorder level' }, { status: 400 })
       const rows = await db.$queryRawUnsafe<any[]>(`
         UPDATE "inventory_items"
-        SET "name"=$2,"partNumber"=$3,"category"=$4,"unit"=$5,"oilGrade"=$6,"reorderLevel"=$7,"updatedAt"=$8
+        SET "name"=$2,"partNumber"=$3,"category"=$4,"unit"=$5,"oilGrade"=$6,"reorderLevel"=$7,"updatedAt"=$8::timestamp(3)
         WHERE "id"=$1 RETURNING *
-      `, itemId, name, partNumber, category, unit, oilGrade, reorderLevel, now)
+      `, itemId, name, partNumber, category, unit, oilGrade, reorderLevel, now.toISOString())
       if (!rows.length) return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 })
       return NextResponse.json({ item: rows[0] })
     }
@@ -102,8 +103,8 @@ export async function POST(request: NextRequest) {
       if (!itemId || !Number.isFinite(reorderLevel) || reorderLevel < 0)
         return NextResponse.json({ error: 'Select an item and enter a valid reorder level of zero or more' }, { status: 400 })
       const rows = await db.$queryRawUnsafe<any[]>(`
-        UPDATE "inventory_items" SET "reorderLevel"=$2, "updatedAt"=$3
-        WHERE "id"=$1 RETURNING "id","reorderLevel"`, itemId, reorderLevel, now)
+        UPDATE "inventory_items" SET "reorderLevel"=$2, "updatedAt"=$3::timestamp(3)
+        WHERE "id"=$1 RETURNING "id","reorderLevel"`, itemId, reorderLevel, now.toISOString())
       if (!rows.length) return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 })
       return NextResponse.json({ item: rows[0] })
     }
@@ -124,9 +125,9 @@ export async function POST(request: NextRequest) {
         await tx.$queryRawUnsafe(`
           INSERT INTO "inventory_transactions"
           ("id","itemId","type","quantity","transactionDate","reference","notes","createdById")
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          VALUES ($1,$2,$3,$4,$5::timestamp(3),$6,$7,$8)`,
           `itx_${crypto.randomUUID()}`, itemId, delta > 0 ? 'ADJUSTMENT_IN' : 'ADJUSTMENT_OUT',
-          Math.abs(delta), now, 'Manual stock correction',
+          Math.abs(delta), now.toISOString(), 'Manual stock correction',
           `Physical stock count correction: changed from ${currentQty} to ${targetQty}`, user.id)
         return { changed: true, quantity: targetQty }
       })
@@ -186,8 +187,8 @@ export async function POST(request: NextRequest) {
       const inserted = await tx.$queryRawUnsafe<any[]>(`
         INSERT INTO "inventory_transactions"
         ("id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","unitCost","notes","createdById","sourceType","sourceId")
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-        id, body.itemId, type, quantity, transactionDate, body.reference || null,
+        VALUES ($1,$2,$3,$4,$5::timestamp(3),$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+        id, body.itemId, type, quantity, transactionDate.toISOString(), body.reference || null,
         normalizedVehicleType || (body.vehicleType ? String(body.vehicleType).toLowerCase() : null) || null, vehicleId || body.vehicleId || null,
         jobCardId, resolvedUnitCost, body.notes || null, user.id, type === 'ISSUE' ? 'SPARE_PARTS' : null, type === 'ISSUE' ? id : null)
       if (type === 'ISSUE' && jobCardId) {
@@ -237,9 +238,9 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: 'Enter a part name, category, unit and valid reorder level' }, { status: 400 })
       const rows = await db.$queryRawUnsafe<any[]>(`
         UPDATE "inventory_items"
-        SET "name"=$2,"partNumber"=$3,"category"=$4,"unit"=$5,"oilGrade"=$6,"reorderLevel"=$7,"updatedAt"=$8
+        SET "name"=$2,"partNumber"=$3,"category"=$4,"unit"=$5,"oilGrade"=$6,"reorderLevel"=$7,"updatedAt"=$8::timestamp(3)
         WHERE "id"=$1 RETURNING *
-      `, itemId, name, partNumber, category, unit, oilGrade, reorderLevel, new Date())
+      `, itemId, name, partNumber, category, unit, oilGrade, reorderLevel, new Date().toISOString())
       if (!rows.length) return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 })
       return NextResponse.json({ item: rows[0], updatedBy: user.id })
     }
@@ -307,7 +308,7 @@ export async function PATCH(request: NextRequest) {
           // Prefer an exact same-vehicle, same-day historical register card before
           // falling back to the current open-card workflow. Never guess across dates.
           const vehicleColumn = vehicleType === 'truck' ? 'truckId' : 'trailerId'
-          const exactDateCards = await tx.$queryRawUnsafe<any[]>(`SELECT "id" FROM "workshop_job_cards" WHERE "${vehicleColumn}"=$1 AND "serviceDate"::date=$2::date ORDER BY CASE WHEN "status"='COMPLETED' THEN 0 ELSE 1 END, "createdAt" DESC LIMIT 2`, vehicleId, transactionDate)
+          const exactDateCards = await tx.$queryRawUnsafe<any[]>(`SELECT "id" FROM "workshop_job_cards" WHERE "${vehicleColumn}"=$1 AND "serviceDate"::date=$2::date ORDER BY CASE WHEN "status"='COMPLETED' THEN 0 ELSE 1 END, "createdAt" DESC LIMIT 2`, vehicleId, transactionDate.toISOString())
           if (exactDateCards.length > 1) throw new Error('Multiple same-day Job Cards exist for this vehicle. Select the correct Job Card before editing this issue.')
           resolvedJobCardId = exactDateCards[0]?.id || await getOrCreateOpenJobCard(tx, { vehicleType: vehicleType as 'truck' | 'trailer', vehicleId }, { eventAt: transactionDate, userId: user.id, serviceType: 'SPARE PARTS', reportedIssue: body.notes || ('Spare part issued: ' + item[0].name), creationSource: 'SPARE_PARTS' })
           card = await tx.workshopJobCard.findUnique({ where: { id: resolvedJobCardId } })
@@ -341,10 +342,10 @@ export async function PATCH(request: NextRequest) {
 
       const updated = await tx.$queryRawUnsafe<any[]>(`
         UPDATE "inventory_transactions"
-        SET "itemId"=$2,"quantity"=$3,"transactionDate"=$4,"reference"=$5,
+        SET "itemId"=$2,"quantity"=$3,"transactionDate"=$4::timestamp(3),"reference"=$5,
             "vehicleType"=$6,"vehicleId"=$7,"unitCost"=$8,"notes"=$9,"jobCardId"=$10
         WHERE "id"=$1 RETURNING *`,
-        transactionId, itemId, quantity, transactionDate,
+        transactionId, itemId, quantity, transactionDate.toISOString(),
         body.reference ? String(body.reference).trim() : null,
         vehicleType, vehicleId, resolvedUnitCost,
         body.notes ? String(body.notes).trim() : null, resolvedJobCardId)
