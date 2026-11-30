@@ -1,4 +1,4 @@
-import { summarizeGraphErrorResponse } from '@/lib/onedrive-excel-sync'
+import { summarizeGraphErrorResponse } from '@/lib/onedrive-graph-errors'
 
 describe('Microsoft Graph error diagnostics', () => {
   it('extracts useful Graph response details and request identifiers', () => {
