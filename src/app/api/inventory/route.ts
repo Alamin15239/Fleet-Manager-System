@@ -267,7 +267,8 @@ export async function PATCH(request: NextRequest) {
 
     const result = await db.$transaction(async tx => {
       const rows = await tx.$queryRawUnsafe<any[]>(`
-        SELECT * FROM "inventory_transactions" WHERE "id"=$1 FOR UPDATE`, transactionId)
+        SELECT "id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","unitCost","notes","createdById","sourceType","sourceId","createdAt"
+        FROM "inventory_transactions" WHERE "id"=$1 FOR UPDATE`, transactionId)
       const old = rows[0]
       if (!old) throw new Error('Inventory transaction not found')
       if (old.type !== 'ISSUE') throw new Error('Only issued-part transactions can be edited')
