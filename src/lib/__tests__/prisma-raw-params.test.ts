@@ -1,7 +1,3 @@
-jest.mock('@prisma/orm-postgres/relational-core/expression', () => ({
-  param: jest.fn((value, options) => ({ value, ...options })),
-}))
-
 import { param } from '@prisma/orm-postgres/relational-core/expression'
 import { nullableFloat, nullableInt, nullableText } from '@/lib/prisma-raw-params'
 
