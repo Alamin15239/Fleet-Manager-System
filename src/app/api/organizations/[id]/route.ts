@@ -157,39 +157,12 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
           }, { status: 502 })
         }
       }
-    } else if (provider === 'NEON') {
-      // Do not orphan a tenant database if its Neon project ID is missing.
-      if (!organization.neonProjectId && (organization.schemaReady || organization.encryptedDatabaseUrl)) {
-        return NextResponse.json({
-          error: 'This organization has database details but no Neon project ID. Restore its project ID before deleting it.'
-        }, { status: 409 })
-      }
-
-      if (organization.neonProjectId) {
-        const apiKey = process.env.NEON_API_KEY
-        if (!apiKey) {
-          return NextResponse.json({ error: 'Neon project deletion is not configured. Set NEON_API_KEY and try again.' }, { status: 503 })
-        }
-
-        const neonResponse = await fetch(
-          `https://console.neon.tech/api/v2/projects/${encodeURIComponent(organization.neonProjectId)}`,
-          {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
-            cache: 'no-store'
-          }
-        )
-
-        // Keep the organization record unless Neon confirms deletion. This avoids
-        // losing the project ID when a key or account mismatch causes a 404.
-        if (!neonResponse.ok) {
-          return NextResponse.json({
-            error: `Neon did not confirm deletion of this organization's database (HTTP ${neonResponse.status}). The organization remains listed. Verify NEON_API_KEY and project access.`
-          }, { status: 502 })
-        }
-      }
     } else {
-      return NextResponse.json({ error: 'This organization has an unsupported database provider. The organization was not deleted.' }, { status: 409 })
+      // Neon has been retired. Never call the deleted provider or discard legacy
+      // connection metadata automatically; require an explicit recovery/migration.
+      return NextResponse.json({
+        error: 'This organization still has legacy non-Prisma database metadata. Recover or migrate its database before deleting the organization.'
+      }, { status: 409 })
     }
 
     await organizationModel.delete({ where: { id: organization.id } })
