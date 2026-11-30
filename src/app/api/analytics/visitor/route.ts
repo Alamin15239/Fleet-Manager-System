@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
         "deviceType","startedAt","lastSeenAt","endedAt","pageViews","isBot","isIdle"
       ) VALUES (
         $1,$2,$3,$4,NULLIF($5,''),$6,
-        CASE WHEN $7='pageview' THEN jsonb_build_array(jsonb_build_object('path',$6,'at',$8::text)) ELSE '[]'::jsonb END,
+        CASE WHEN $7='pageview' THEN jsonb_build_array(jsonb_build_object('path',$6,'at',($8::timestamp)::text)) ELSE '[]'::jsonb END,
         NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),NULLIF($13,''),NULLIF($14,''),NULLIF($15,''),NULLIF($16,''),NULLIF($17,''),
         NULLIF($18,'')::double precision,NULLIF($19,'')::double precision,$20,$21,$22,$23,
         $8::timestamp,$8::timestamp,NULL,CASE WHEN $7='pageview' THEN 1 ELSE 0 END,$24::boolean,$25::boolean
