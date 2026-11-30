@@ -22,17 +22,9 @@ Keep the primary `DATABASE_URL` pointed at the existing Fleet Manager database. 
 
 The service token is powerful and does not expire until revoked. Store it only as a Vercel secret; never expose it in client-side variables or chat.
 
-### Legacy Neon provider
+### Provider migration
 
-Set `ORGANIZATION_DATABASE_PROVIDER=NEON` and configure these instead of the Prisma variables:
-
-| Variable | Purpose |
-| --- | --- |
-| `NEON_API_KEY` | Neon API key used by the server to create projects. Keep it secret. |
-| `NEON_ORG_ID` | Required for a personal Neon API key when projects belong to a Neon organization. Omit it when using an organization-scoped API key. |
-| `NEON_REGION_ID` | Optional Neon region, such as `aws-us-east-1`. Defaults to `aws-us-east-1`. |
-
-Neon project limits and the selected account's permissions apply. A Vercel Marketplace-managed Neon organization can reject direct Neon project creation; in that case, use the Prisma path above or a Neon-managed organization.
+Neon provisioning has been retired. Set `ORGANIZATION_DATABASE_PROVIDER=PRISMA` and configure the Prisma variables above. Existing organizations recorded as Neon are not silently reinterpreted as Prisma: migrate or restore their database first, then update their provider metadata and encrypted connection through an audited migration. The primary organization always uses the primary Fleet Manager database and is never provisioned as a separate tenant database.
 
 Generate `ORGANIZATION_DATABASE_ENCRYPTION_KEY` in Windows PowerShell:
 
@@ -47,7 +39,7 @@ $rng.Dispose()
 
 Save the output directly as a secret environment variable. Do not reuse `MICROSOFT_TOKEN_ENCRYPTION_KEY`, rotate this key after organizations have been provisioned, or send it in chat. Changing it without first re-encrypting the registry database URLs prevents the app from connecting to those organizations.
 
-Deploy after adding variables. The deployment's existing `prisma db push` adds the organization registry fields to the primary database. The existing organization's records are not copied or deleted. New organizations use the provider selected by `ORGANIZATION_DATABASE_PROVIDER`; already-provisioned organizations keep their recorded provider when retried or deleted.
+Deploy after adding variables. The deployment's existing `prisma db push` adds the organization registry fields to the primary database. The existing organization's records are not copied or deleted. New organizations use Prisma Postgres. Existing Prisma-backed organizations keep their recorded Prisma database ID and encrypted connection when retried or deleted. Legacy Neon records fail closed until explicitly migrated.
 
 ## Create and access an organization
 
