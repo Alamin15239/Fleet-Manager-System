@@ -20,12 +20,7 @@ type ProvisioningOrganization = {
   schemaReady: boolean
 }
 
-type NeonProjectResponse = {
-  project?: { id?: string }
-  connection_uris?: Array<{ connection_uri?: string }>
-}
-
-export type OrganizationDatabaseProvider = 'NEON' | 'PRISMA'
+export type OrganizationDatabaseProvider = 'PRISMA'
 
 type PrismaConnection = {
   endpoints?: {
@@ -70,11 +65,11 @@ function prismaProjectId() {
 }
 
 export function configuredOrganizationDatabaseProvider(): OrganizationDatabaseProvider {
-  const provider = (process.env.ORGANIZATION_DATABASE_PROVIDER || 'NEON').trim().toUpperCase()
-  if (provider !== 'NEON' && provider !== 'PRISMA') {
-    throw new Error('ORGANIZATION_DATABASE_PROVIDER must be NEON or PRISMA')
+  const provider = process.env.ORGANIZATION_DATABASE_PROVIDER?.trim().toUpperCase()
+  if (provider && provider !== 'PRISMA') {
+    throw new Error('ORGANIZATION_DATABASE_PROVIDER must be PRISMA. Neon provisioning is no longer supported.')
   }
-  return provider
+  return 'PRISMA'
 }
 
 function apiErrorMessage(payload: unknown) {
@@ -209,6 +204,22 @@ export async function getPrismaWorkspaceStorageUsage(): Promise<PrismaWorkspaceS
   }
 }
 
+async function listPrismaProjectDatabaseById(projectId: string, databaseId: string) {
+  let cursor: string | null = null
+  for (let page = 0; page < 100; page++) {
+    const query = new URLSearchParams({ limit: '100' })
+    if (cursor) query.set('cursor', cursor)
+    const result = await prismaApi<{ data?: PrismaDatabase[]; pagination?: { nextCursor?: string | null; hasMore?: boolean } }>(
+      `/projects/${encodeURIComponent(projectId)}/databases?${query.toString()}`
+    )
+    const found = result.data?.find((database) => database.id === databaseId)
+    if (found) return found
+    if (!result.pagination?.hasMore || !result.pagination.nextCursor) return null
+    cursor = result.pagination.nextCursor
+  }
+  throw new Error('Prisma has too many databases to safely verify this organization workspace. Contact support before retrying.')
+}
+
 async function listPrismaProjectDatabases(projectId: string, logicalId: string) {
   let cursor: string | null = null
   for (let page = 0; page < 100; page++) {
@@ -301,23 +312,19 @@ async function createPrismaDatabase(organization: ProvisioningOrganization): Pro
 }
 
 async function createPrismaConnectionForExistingDatabase(databaseId: string, organization: ProvisioningOrganization) {
-  const result = await prismaApi<{ data?: PrismaDatabase }>(`/databases/${encodeURIComponent(databaseId)}`)
-  const database = await waitForPrismaDatabase(databaseId, result.data)
-  if (!database.project?.id || database.project.id !== prismaProjectId()) {
-    throw new Error('Prisma could not verify that the saved database belongs to the configured tenant project.')
+  const projectId = prismaProjectId()
+  const projectDatabase = await listPrismaProjectDatabaseById(projectId, databaseId)
+  if (!projectDatabase) {
+    throw new Error('Prisma could not find the saved organization database inside the configured tenant project.')
   }
+  const database = await waitForPrismaDatabase(databaseId, projectDatabase)
   return { databaseId, ...(await createPrismaConnection(database, organization)) }
 }
 
 export async function deletePrismaOrganizationDatabase(databaseId: string) {
   const projectId = prismaProjectId()
-  const databaseResult = await prismaApi<{ data?: PrismaDatabase }>(`/databases/${encodeURIComponent(databaseId)}`)
-    .catch((error) => {
-      if (error instanceof Error && /HTTP 404\b/.test(error.message)) return null
-      throw error
-    })
-  if (!databaseResult) return
-  if (!databaseResult.data?.project?.id || databaseResult.data.project.id !== projectId) {
+  const projectDatabase = await listPrismaProjectDatabaseById(projectId, databaseId)
+  if (!projectDatabase) {
     throw new Error('Prisma could not verify that this database belongs to the configured tenant project; it was not deleted.')
   }
   const response = await fetch(`https://api.prisma.io/v1/databases/${encodeURIComponent(databaseId)}`, {
@@ -346,43 +353,6 @@ function safeFailure(error: unknown): string {
     .replace(/postgres(?:ql)?:\/\/[^\s"']+/gi, '[database connection]')
     .replace(/(Bearer\s+)[^\s]+/gi, '$1[redacted]')
     .slice(0, 300)
-}
-
-async function createNeonProject(organization: ProvisioningOrganization): Promise<{ projectId: string; connectionUri: string }> {
-  const apiKey = process.env.NEON_API_KEY
-  if (!apiKey) throw new Error('Neon project provisioning is not configured (NEON_API_KEY)')
-
-  const url = new URL('https://console.neon.tech/api/v2/projects')
-  if (process.env.NEON_ORG_ID) url.searchParams.set('org_id', process.env.NEON_ORG_ID)
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-      Accept: 'application/json'
-    },
-    body: JSON.stringify({
-      project: {
-        name: `Fleet Manager - ${organization.name}`.slice(0, 60),
-        region_id: process.env.NEON_REGION_ID || 'aws-us-east-1',
-        pg_version: 16
-      }
-    }),
-    cache: 'no-store'
-  })
-  const payload = await response.json().catch(() => ({})) as NeonProjectResponse & { message?: string }
-  const projectId = payload.project?.id
-  const connectionUri = payload.connection_uris?.find((item) => item.connection_uri)?.connection_uri
-  if (!response.ok) {
-    if (/organization is managed by Vercel/i.test(payload.message || '')) {
-      throw new Error('This Neon organization is managed by Vercel and blocks API project creation. Set NEON_API_KEY and NEON_ORG_ID to a Neon organization managed directly in Neon, redeploy, then retry setup.')
-    }
-    throw new Error(payload.message || `Neon project creation failed (${response.status})`)
-  }
-  if (!projectId || !connectionUri) {
-    throw new Error('Neon created a project but did not return its database connection. Check the Neon project and try again.')
-  }
-  return { projectId, connectionUri }
 }
 
 async function applyDatabaseSchema(connectionUri: string) {
@@ -475,19 +445,17 @@ export async function provisionOrganization(organizationId: string) {
   if (!organization) throw new Error('Organization not found')
 
   try {
-    const provider: OrganizationDatabaseProvider = organization.prismaDatabaseId
-      ? 'PRISMA'
-      : organization.neonProjectId
-        ? 'NEON'
-        : (organization.databaseProvider === 'NEON' || organization.databaseProvider === 'PRISMA') &&
-            organization.encryptedDatabaseUrl
-          ? organization.databaseProvider
-          : configuredOrganizationDatabaseProvider()
+    // A legacy Neon URL/project cannot safely be reinterpreted as a Prisma URL.
+    // Require an explicit migration instead of connecting to an unknown/deleted provider.
+    if (!organization.prismaDatabaseId &&
+      (organization.neonProjectId || (organization.encryptedDatabaseUrl && organization.databaseProvider !== 'PRISMA'))) {
+      throw new Error('This organization still has legacy Neon database metadata. Migrate or restore its database before retrying setup.')
+    }
+    const provider: OrganizationDatabaseProvider = configuredOrganizationDatabaseProvider()
     let connectionUri: string
     let schemaConnectionUri: string | null = null
     const canReuseStoredConnection = Boolean(
-      organization.encryptedDatabaseUrl &&
-      (organization.databaseProvider === 'NEON' || organization.databaseProvider === 'PRISMA')
+      organization.encryptedDatabaseUrl && organization.databaseProvider === 'PRISMA'
     )
 
     if (canReuseStoredConnection) {
@@ -512,20 +480,7 @@ export async function provisionOrganization(organizationId: string) {
         }
       })
     } else {
-      // Validate before creating a billable external project so a missing or
-      // malformed encryption key cannot orphan a database without a URI.
-      encryptOrganizationDatabaseUrl('configuration-check')
-      const project = await createNeonProject(organization)
-      connectionUri = project.connectionUri
-      await organizationModel.update({
-        where: { id: organization.id },
-        data: {
-          databaseProvider: 'NEON',
-          neonProjectId: project.projectId,
-          prismaDatabaseId: null,
-          encryptedDatabaseUrl: encryptOrganizationDatabaseUrl(connectionUri)
-        }
-      })
+      throw new Error('Unsupported organization database provisioning state. A Prisma database ID or a new Prisma database is required.')
     }
 
     if (!organization.schemaReady) {
