@@ -17,10 +17,10 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Use the configured test inbox when present; otherwise preserve the
-    // authenticated user's email as the per-user default.
-    const configuredTestRecipient = process.env.NOTIFICATION_TEST_EMAIL?.trim().toLowerCase()
-    const testRecipient = configuredTestRecipient || user.email
+    // Resolve the recipient from the authenticated user in the active tenant.
+    // Never use a global environment variable here: it would route every
+    // organization's test email to the same cross-tenant inbox.
+    const testRecipient = user.email?.trim().toLowerCase() || ''
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testRecipient)) {
       return NextResponse.json({ error: 'The notification test recipient is invalid.' }, { status: 500 })
     }
