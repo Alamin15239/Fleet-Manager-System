@@ -26,6 +26,28 @@ export class EmailService {
   }
 
   /**
+   * Enforce the verified Fleet Manager Pro sender domain for every notification.
+   */
+  private static getSender(companyName?: string | null): string {
+    const requiredDomain = 'fleetinspections.tech'
+    const configuredDomain = (process.env.RESEND_DOMAIN || requiredDomain).trim().toLowerCase()
+
+    if (configuredDomain !== requiredDomain) {
+      throw new Error(`RESEND_DOMAIN must be ${requiredDomain}`)
+    }
+
+    const safeCompanyName = (companyName || 'Fleet Manager Pro').replace(/[<>"&]/g, '')
+    const from = process.env.EMAIL_FROM?.trim() || `${safeCompanyName} <notifications@${requiredDomain}>`
+    const address = from.match(/<([^<>]+)>/)?.[1]?.trim() || from
+
+    if (!/^[^\s<>@]+@fleetinspections\.tech$/i.test(address)) {
+      throw new Error('EMAIL_FROM must use an @fleetinspections.tech address')
+    }
+
+    return from
+  }
+
+  /**
    * Send email notification
    */
   static async sendNotification(notification: EmailNotification): Promise<boolean> {
@@ -41,7 +63,7 @@ export class EmailService {
       const resend = this.getResend()
       
       const result = await resend.emails.send({
-        from: process.env.EMAIL_FROM || `${settings?.companyName || 'Fleet Manager'} <noreply@${process.env.RESEND_DOMAIN || 'fleetmaintenance.site'}>`,
+        from: this.getSender(settings?.companyName),
         to: notification.to,
         subject: notification.subject,
         text: notification.text,
@@ -63,7 +85,7 @@ export class EmailService {
     const safeCompanyName = (companyName || 'Fleet Manager').replace(/[<>"&]/g, '')
     const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://fleetmaintenance.site').replace(/\/$/, '')
     const result = await resend.emails.send({
-      from: process.env.EMAIL_FROM || 'Fleet Manager <onboarding@resend.dev>',
+      from: this.getSender(companyName),
       to,
       subject: `${safeCompanyName} notification test`,
       text: `Your email notification settings are working for ${safeCompanyName}.`,
