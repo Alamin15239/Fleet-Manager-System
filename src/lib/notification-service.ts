@@ -393,7 +393,7 @@ export class NotificationService {
           title: data.title,
           truckId: data.truckId,
           createdAt: {
-            gte: new Date(Date.now() - 24 * 60 * 60 * 1000) // Last 24 hours
+            gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // Send the same unresolved alert at most once every 7 days
           }
         }
       })
