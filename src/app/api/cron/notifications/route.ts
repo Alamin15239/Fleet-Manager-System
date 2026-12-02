@@ -44,10 +44,6 @@ async function runDocumentExpiryEmailAlerts(organizationSlug: string) {
   if (!process.env.RESEND_API_KEY) throw new Error('RESEND_API_KEY is not configured')
 
   const todayKey = dateKeyInRiyadh()
-  if (notificationSettings.documentExpiryDigestDate === todayKey) {
-    return { status: 'already-sent-today', sent: 0 }
-  }
-
   const requiredTruckDocumentTypes = ['Fire extinguisher', 'Operation card', 'Istimara', 'Insurance', 'Fahas']
   const [documents, trucks, drivers] = await Promise.all([
     db.vehicleDocument.findMany({
@@ -108,6 +104,21 @@ async function runDocumentExpiryEmailAlerts(organizationSlug: string) {
   dueDocuments.push(...missingDocuments)
   dueDocuments.sort((a, b) => a.daysLeft - b.daysLeft || a.owner.localeCompare(b.owner))
 
+  // Fingerprint only the underlying alert state, not the changing days-left value.
+  // This prevents an identical expiry/missing-document digest from being emailed every morning.
+  const digestFingerprint = JSON.stringify(dueDocuments
+    .map((document: any) => ({
+      id: document.id || null,
+      owner: document.id ? null : document.owner,
+      documentType: document.documentType,
+      expiryKey: document.expiryKey,
+      missing: Boolean(document.missing),
+    }))
+    .sort((a: any, b: any) => JSON.stringify(a).localeCompare(JSON.stringify(b))))
+  if (notificationSettings.documentExpiryDigestFingerprint === digestFingerprint) {
+    return { status: 'unchanged-since-last-email', sent: 0, included: dueDocuments.length }
+  }
+
   for (const document of dueDocuments as any[]) {
     if (!document.missing) document.shareUrl = await documentShareUrl(db, organizationSlug, document)
   }
@@ -115,7 +126,13 @@ async function runDocumentExpiryEmailAlerts(organizationSlug: string) {
   if (!dueDocuments.length) {
     if (settings) await db.settings.update({
       where: { id: settings.id },
-      data: { notifications: { ...notificationSettings, documentExpiryDigestDate: todayKey } as any },
+      data: {
+        notifications: {
+          ...notificationSettings,
+          documentExpiryDigestDate: todayKey,
+          documentExpiryDigestFingerprint: '',
+        } as any,
+      },
     })
     return { status: 'no-current-alerts', sent: 0, checked: documents.length, missing: 0 }
   }
@@ -144,7 +161,13 @@ async function runDocumentExpiryEmailAlerts(organizationSlug: string) {
   }
   if (settings) await db.settings.update({
     where: { id: settings.id },
-    data: { notifications: { ...notificationSettings, documentExpiryDigestDate: todayKey } as any },
+    data: {
+      notifications: {
+        ...notificationSettings,
+        documentExpiryDigestDate: todayKey,
+        documentExpiryDigestFingerprint: digestFingerprint,
+      } as any,
+    },
   })
   return { status: 'completed', sent: 1, checked: documents.length, included: dueDocuments.length, missing: missingDocuments.length }
 }
