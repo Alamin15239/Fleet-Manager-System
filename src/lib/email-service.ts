@@ -40,7 +40,7 @@ export class EmailService {
     const from = process.env.EMAIL_FROM?.trim() || `${safeCompanyName} <notifications@${requiredDomain}>`
     const address = from.match(/<([^<>]+)>/)?.[1]?.trim() || from
 
-    if (!/^[^\\s<>@]+@fleetinspections\\.tech$/i.test(address)) {
+    if (!/^[^\s<>@]+@fleetinspections\.tech$/i.test(address)) {
       throw new Error('EMAIL_FROM must use an @fleetinspections.tech address')
     }
 
