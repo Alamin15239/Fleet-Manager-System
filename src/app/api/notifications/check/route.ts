@@ -17,8 +17,16 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    await EmailService.sendTestNotification(user.email, settings?.companyName)
-    return NextResponse.json({ success: true, message: `Test notification sent to ${user.email}.` })
+    // Use the configured test inbox when present; otherwise preserve the
+    // authenticated user's email as the per-user default.
+    const configuredTestRecipient = process.env.NOTIFICATION_TEST_EMAIL?.trim().toLowerCase()
+    const testRecipient = configuredTestRecipient || user.email
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testRecipient)) {
+      return NextResponse.json({ error: 'The notification test recipient is invalid.' }, { status: 500 })
+    }
+
+    await EmailService.sendTestNotification(testRecipient, settings?.companyName)
+    return NextResponse.json({ success: true, message: `Test notification sent to ${testRecipient}.` })
   } catch (error) {
     if (error instanceof Error && ['No token provided', 'Invalid token'].includes(error.message)) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
