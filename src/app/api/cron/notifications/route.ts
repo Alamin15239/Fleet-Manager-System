@@ -19,8 +19,10 @@ async function documentShareUrl(db: any, organizationSlug: string, document: { i
     expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
     await db.vehicleDocument.update({ where: { id: document.id }, data: { shareToken: token, shareExpiresAt: expiresAt } })
   }
-  const origin = process.env.NEXT_PUBLIC_APP_URL || (process.env.VERCEL_URL ? 'https://' + process.env.VERCEL_URL : '')
-  return origin ? origin.replace(/\/$/, '') + '/api/public/documents/' + token + '?org=' + encodeURIComponent(organizationSlug) : null
+  // Public document links in notification emails must always use the canonical .tech domain,
+  // regardless of NEXT_PUBLIC_APP_URL or the Vercel deployment hostname.
+  const origin = 'https://fleetinspections.tech'
+  return origin + '/api/public/documents/' + token + '?org=' + encodeURIComponent(organizationSlug)
 }
 
 function dateKeyInRiyadh(date = new Date()) {
