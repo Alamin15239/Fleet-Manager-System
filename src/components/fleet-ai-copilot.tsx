@@ -8,7 +8,7 @@ import { useLanguage } from '@/contexts/language-context'
 
 type Message = { role: 'user' | 'assistant'; content: string }
 type Navigation = { label: string; href: string; reason: string } | null
-type ProposedAction = { type: 'create_truck'; payload: { vin: string; make: string; model: string; year: number; licensePlate: string; currentMileage: number; driverName?: string; status: 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE' } } | { type: 'create_oil_change'; payload: { licensePlate: string; datePerformed: string; currentMileage?: number; oilQuantityLiters?: number; oilChangeInterval?: number; partsCost: number; laborCost: number; serviceType: string; isOilChange: true; status: 'COMPLETED'; description?: string; driverName?: string; mechanicName?: string } } | { type: 'create_tire_event'; payload: { identifier: string; eventType: 'DAMAGE' | 'REMOVE' | 'REPAIR' | 'INSPECT' | 'DISPOSE'; reason: string; damageType?: string; repairable?: boolean; driverName?: string; odometerKm?: number; cost?: number; treadDepthMm?: number; pressurePsi?: number; condition?: 'NEW' | 'GOOD' | 'FAIR' | 'POOR' | 'UNSERVICEABLE'; notes?: string } } | { type: 'create_job_card'; payload: { licensePlate: string; serviceDate: string; serviceType: string; reportedIssue?: string; driverName?: string; technicianName?: string; odometerKm?: number; priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT' } } | null
+type ProposedAction = { type: 'create_truck'; payload: { vin: string; make: string; model: string; year: number; licensePlate: string; currentMileage: number; driverName?: string; status: 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE' } } | { type: 'create_oil_change'; payload: { licensePlate: string; datePerformed: string; currentMileage?: number; oilQuantityLiters?: number; oilChangeInterval?: number; partsCost: number; laborCost: number; serviceType: string; isOilChange: true; status: 'COMPLETED'; description?: string; driverName?: string; mechanicName?: string } } | { type: 'create_tire_event'; payload: { identifier: string; eventType: 'DAMAGE' | 'REMOVE' | 'REPAIR' | 'INSPECT' | 'DISPOSE'; reason: string; damageType?: string; repairable?: boolean; driverName?: string; odometerKm?: number; cost?: number; treadDepthMm?: number; pressurePsi?: number; condition?: 'NEW' | 'GOOD' | 'FAIR' | 'POOR' | 'UNSERVICEABLE'; notes?: string } } | { type: 'create_tire_vehicle_event'; payload: { identifier: string; eventType: 'INSTALL' | 'TRANSFER' | 'POSITION_CHANGE' | 'ISSUE'; vehicleType: 'truck' | 'trailer'; vehicleLabel: string; position?: string; reason?: string; driverName?: string; odometerKm?: number; cost?: number } } | { type: 'create_job_card'; payload: { licensePlate: string; serviceDate: string; serviceType: string; reportedIssue?: string; driverName?: string; technicianName?: string; odometerKm?: number; priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT' } } | null
 
 const suggestions = {
   en: ['How do I create a workshop job card?', 'How does tire lifecycle tracking work?', 'Where can I record an oil change?', 'What can Fleet Manager do?'],
@@ -68,6 +68,26 @@ export function FleetAICopilot() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(proposedAction.payload)
         })
+      } else if (proposedAction.type === 'create_tire_vehicle_event') {
+        const [tireLookup, vehicleLookup] = await Promise.all([
+          fetch(`/api/tires?search=${encodeURIComponent(proposedAction.payload.identifier)}&limit=100`),
+          fetch('/api/tires/lifecycle-vehicles')
+        ])
+        const [tireResult, vehicleResult] = await Promise.all([tireLookup.json(), vehicleLookup.json()])
+        if (!tireLookup.ok) throw new Error(tireResult.error || 'Unable to find the tire')
+        if (!vehicleLookup.ok) throw new Error(vehicleResult.error || 'Unable to load vehicle options')
+        const tireMatches = (Array.isArray(tireResult.tires) ? tireResult.tires : []).filter((tire: any) =>
+          [tire.serialNumber, tire.internalCode].some(value => typeof value === 'string' && value.trim().toLocaleLowerCase() === proposedAction.payload.identifier.trim().toLocaleLowerCase())
+        )
+        if (tireMatches.length !== 1) throw new Error(tireMatches.length ? 'More than one tire has this identifier. Use its unique TY code.' : 'No tire found with that exact serial number or TY code.')
+        const vehicles = proposedAction.payload.vehicleType === 'truck' ? vehicleResult.trucks : vehicleResult.trailers
+        const vehicleMatches = (Array.isArray(vehicles) ? vehicles : []).filter((vehicle: any) => String(vehicle.label || '').trim().toLocaleLowerCase() === proposedAction.payload.vehicleLabel.trim().toLocaleLowerCase())
+        if (vehicleMatches.length !== 1) throw new Error(vehicleMatches.length ? 'More than one vehicle matches that label. Use the exact unique plate or trailer label.' : 'No vehicle found with that exact plate or trailer label.')
+        response = await fetch('/api/tires/events', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...proposedAction.payload, tireId: tireMatches[0].id, vehicleId: vehicleMatches[0].id })
+        })
       } else if (proposedAction.type === 'create_tire_event') {
         const lookup = await fetch(`/api/tires?search=${encodeURIComponent(proposedAction.payload.identifier)}&limit=100`)
         const lookupResult = await lookup.json()
@@ -115,7 +135,7 @@ export function FleetAICopilot() {
       if (!response.ok) throw new Error(result.error || 'The requested operation failed')
       const successMessage = proposedAction.type === 'create_truck'
         ? (isArabic ? 'تم تسجيل الشاحنة بنجاح.' : 'Truck registered successfully.')
-        : proposedAction.type === 'create_tire_event'
+        : proposedAction.type === 'create_tire_event' || proposedAction.type === 'create_tire_vehicle_event'
           ? (isArabic ? 'تم تسجيل حدث دورة حياة الإطار بنجاح.' : 'Tire lifecycle event recorded successfully.')
           : proposedAction.type === 'create_oil_change'
           ? (isArabic ? 'تم تسجيل تغيير الزيت وربطه ببطاقة العمل المفتوحة أو بطاقة جديدة.' : 'Oil change recorded and linked to the existing open job card, or a new one if none was open.')
@@ -155,7 +175,7 @@ export function FleetAICopilot() {
             )}
             {messages.map((message, index) => <div key={index} className={message.role === 'user' ? 'ml-8 rounded-2xl rounded-br-sm bg-primary p-3 text-sm text-primary-foreground' : 'mr-5 whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-muted p-3 text-sm'}>{message.content}</div>)}
             {proposedAction && <div className="space-y-3 rounded-xl border border-primary/30 p-3">
-              <div className="font-semibold">{proposedAction.type === 'create_truck' ? (isArabic ? 'مراجعة تسجيل الشاحنة' : 'Review truck registration') : proposedAction.type === 'create_oil_change' ? (isArabic ? 'مراجعة تغيير الزيت' : 'Review oil change') : proposedAction.type === 'create_tire_event' ? (isArabic ? 'مراجعة حدث الإطار' : 'Review tire event') : (isArabic ? 'مراجعة بطاقة عمل الورشة' : 'Review workshop job card')}</div>
+              <div className="font-semibold">{proposedAction.type === 'create_truck' ? (isArabic ? 'مراجعة تسجيل الشاحنة' : 'Review truck registration') : proposedAction.type === 'create_oil_change' ? (isArabic ? 'مراجعة تغيير الزيت' : 'Review oil change') : proposedAction.type === 'create_tire_event' || proposedAction.type === 'create_tire_vehicle_event' ? (isArabic ? 'مراجعة حدث الإطار' : 'Review tire event') : (isArabic ? 'مراجعة بطاقة عمل الورشة' : 'Review workshop job card')}</div>
               <dl className="grid grid-cols-2 gap-2 text-xs">
                 {Object.entries(proposedAction.payload).map(([key, value]) => <div key={key} className="rounded-lg bg-muted p-2"><dt className="text-muted-foreground">{key}</dt><dd className="break-words font-medium">{String(value)}</dd></div>)}
               </dl>
