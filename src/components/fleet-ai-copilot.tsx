@@ -140,7 +140,7 @@ export function FleetAICopilot() {
             )}
             {messages.map((message, index) => <div key={index} className={message.role === 'user' ? 'ml-8 rounded-2xl rounded-br-sm bg-primary p-3 text-sm text-primary-foreground' : 'mr-5 whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-muted p-3 text-sm'}>{message.content}</div>)}
             {proposedAction && <div className="space-y-3 rounded-xl border border-primary/30 p-3">
-              <div className="font-semibold">{isArabic ? 'مراجعة تسجيل الشاحنة' : 'Review truck registration'}</div>
+              <div className="font-semibold">{proposedAction.type === 'create_truck' ? (isArabic ? 'مراجعة تسجيل الشاحنة' : 'Review truck registration') : proposedAction.type === 'create_oil_change' ? (isArabic ? 'مراجعة تغيير الزيت' : 'Review oil change') : (isArabic ? 'مراجعة بطاقة عمل الورشة' : 'Review workshop job card')}</div>
               <dl className="grid grid-cols-2 gap-2 text-xs">
                 {Object.entries(proposedAction.payload).map(([key, value]) => <div key={key} className="rounded-lg bg-muted p-2"><dt className="text-muted-foreground">{key}</dt><dd className="break-words font-medium">{String(value)}</dd></div>)}
               </dl>
