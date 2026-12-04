@@ -46,6 +46,8 @@ export async function POST(request: NextRequest) {
   let canReadMaintenance = false
   let canCreateTruck = false
   let canCreateMaintenance = false
+  let canReadTires = false
+  let canCreateTireEvents = false
   try {
     const { user, permissionManager } = await getRolePermissionManager(request)
     audience = 'authenticated'
@@ -54,6 +56,8 @@ export async function POST(request: NextRequest) {
     canReadMaintenance = permissionManager.hasPermission('maintenance', 'read')
     canCreateTruck = permissionManager.hasPermission('trucks', 'create')
     canCreateMaintenance = permissionManager.hasPermission('maintenance', 'create')
+    canReadTires = permissionManager.hasPermission('tire-management', 'read')
+    canCreateTireEvents = permissionManager.hasPermission('tire-management', 'create')
     try {
       if (!canReadTrucks) throw new Error('Permission denied')
       const [truckCount, activeTruckCount, trucks] = await Promise.all([
@@ -183,6 +187,32 @@ export async function POST(request: NextRequest) {
             }
           }
         }] : []),
+        ...(canReadTires && canCreateTireEvents ? [{
+          type: 'function' as const,
+          function: {
+            name: 'propose_tire_lifecycle_event',
+            description: 'Prepare a tire lifecycle event for explicit confirmation. Supported event types are DAMAGE, REMOVE, REPAIR, INSPECT, and DISPOSE. Identify the tire by its exact serial number or internal TY code. For INSTALL, TRANSFER, POSITION_CHANGE, or ISSUE, guide the user to the Tire Management page instead.',
+            parameters: {
+              type: 'object',
+              properties: {
+                identifier: { type: 'string', minLength: 1, maxLength: 80 },
+                eventType: { type: 'string', enum: ['DAMAGE', 'REMOVE', 'REPAIR', 'INSPECT', 'DISPOSE'] },
+                reason: { type: 'string', minLength: 1, maxLength: 2000 },
+                damageType: { type: 'string', maxLength: 160 },
+                repairable: { type: 'boolean' },
+                driverName: { type: 'string', maxLength: 160 },
+                odometerKm: { type: 'integer', minimum: 0 },
+                cost: { type: 'number', minimum: 0, maximum: 10000000 },
+                treadDepthMm: { type: 'number', minimum: 0, maximum: 100 },
+                pressurePsi: { type: 'number', minimum: 0, maximum: 300 },
+                condition: { type: 'string', enum: ['NEW', 'GOOD', 'FAIR', 'POOR', 'UNSERVICEABLE'] },
+                notes: { type: 'string', maxLength: 4000 }
+              },
+              required: ['identifier', 'eventType', 'reason'],
+              additionalProperties: false
+            }
+          }
+        }] : []),
         {
           type: 'function',
           function: {
@@ -229,6 +259,11 @@ export async function POST(request: NextRequest) {
           const parsedDate = typeof args.serviceDate === 'string' ? new Date(args.serviceDate) : null
           const valid = typeof args.licensePlate === 'string' && args.licensePlate.trim().length > 0 && args.licensePlate.trim().length <= 50 && parsedDate && !Number.isNaN(parsedDate.getTime()) && typeof args.serviceType === 'string' && args.serviceType.trim().length > 0 && args.serviceType.trim().length <= 120
           if (valid) action = { type: 'create_job_card', payload: { licensePlate: args.licensePlate.trim(), serviceDate: parsedDate.toISOString(), serviceType: args.serviceType.trim(), ...(typeof args.reportedIssue === 'string' && args.reportedIssue.trim() ? { reportedIssue: args.reportedIssue.trim().slice(0, 2000) } : {}), ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), ...(typeof args.technicianName === 'string' && args.technicianName.trim() ? { technicianName: args.technicianName.trim() } : {}), ...(Number.isInteger(args.odometerKm) && args.odometerKm >= 0 ? { odometerKm: args.odometerKm } : {}), priority: ['LOW', 'NORMAL', 'HIGH', 'URGENT'].includes(args.priority) ? args.priority : 'NORMAL' } }
+        }
+        if (canReadTires && canCreateTireEvents && call.function?.name === 'propose_tire_lifecycle_event') {
+          const allowedEvents = ['DAMAGE', 'REMOVE', 'REPAIR', 'INSPECT', 'DISPOSE']
+          const valid = typeof args.identifier === 'string' && args.identifier.trim().length > 0 && args.identifier.trim().length <= 80 && allowedEvents.includes(args.eventType) && typeof args.reason === 'string' && args.reason.trim().length > 0 && args.reason.trim().length <= 2000
+          if (valid) action = { type: 'create_tire_event', payload: { identifier: args.identifier.trim(), eventType: args.eventType, reason: args.reason.trim(), ...(typeof args.damageType === 'string' && args.damageType.trim().length <= 160 ? { damageType: args.damageType.trim() } : {}), ...(typeof args.repairable === 'boolean' ? { repairable: args.repairable } : {}), ...(typeof args.driverName === 'string' && args.driverName.trim().length <= 160 ? { driverName: args.driverName.trim() } : {}), ...(Number.isInteger(args.odometerKm) && args.odometerKm >= 0 && args.odometerKm <= 1000000000 ? { odometerKm: args.odometerKm } : {}), ...(typeof args.cost === 'number' && args.cost >= 0 && args.cost <= 10000000 ? { cost: args.cost } : {}), ...(typeof args.treadDepthMm === 'number' && args.treadDepthMm >= 0 && args.treadDepthMm <= 100 ? { treadDepthMm: args.treadDepthMm } : {}), ...(typeof args.pressurePsi === 'number' && args.pressurePsi >= 0 && args.pressurePsi <= 300 ? { pressurePsi: args.pressurePsi } : {}), ...(typeof args.condition === 'string' && ['NEW', 'GOOD', 'FAIR', 'POOR', 'UNSERVICEABLE'].includes(args.condition) ? { condition: args.condition } : {}), ...(typeof args.notes === 'string' && args.notes.length <= 4000 ? { notes: args.notes } : {}) } }
         }
         if (canCreateMaintenance && canReadTrucks && call.function?.name === 'propose_create_oil_change') {
           const parsedDate = typeof args.datePerformed === 'string' ? new Date(args.datePerformed) : null
