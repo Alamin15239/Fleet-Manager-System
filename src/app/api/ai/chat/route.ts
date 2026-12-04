@@ -75,6 +75,19 @@ export async function POST(request: NextRequest) {
       userContext += '\nTruck records were not loaded because the user lacks truck-read permission or the fleet data is temporarily unavailable.'
     }
     try {
+      if (canReadTires) {
+        const [totalTires, stockTires, installedTires, damagedTires] = await Promise.all([
+          db.tire.count({ where: { deletedAt: null } }),
+          db.tire.count({ where: { deletedAt: null, lifecycleStatus: 'STOCK' } }),
+          db.tire.count({ where: { deletedAt: null, lifecycleStatus: 'INSTALLED' } }),
+          db.tire.count({ where: { deletedAt: null, lifecycleStatus: 'DAMAGED' } })
+        ])
+        userContext += `\nLive tire snapshot (permission checked; organization-scoped): ${totalTires} tires total, ${stockTires} in stock, ${installedTires} installed, ${damagedTires} damaged.`
+      }
+    } catch {
+      userContext += '\nTire totals are temporarily unavailable.'
+    }
+    try {
       if (!canReadMaintenance) throw new Error('Permission denied')
       const [jobCardsOpen, oilChangeCount, maintenanceCount] = await Promise.all([
         db.workshopJobCard.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
