@@ -59,9 +59,9 @@ export async function POST(request: NextRequest) {
           take: 8
         })
       ])
-      userContext += `\\nLive fleet snapshot (permission checked; organization-scoped): ${truckCount} trucks total, ${activeTruckCount} active. Recent trucks: ${JSON.stringify(trucks)}.`
+      userContext += `\nLive fleet snapshot (permission checked; organization-scoped): ${truckCount} trucks total, ${activeTruckCount} active. Recent trucks: ${JSON.stringify(trucks)}.`
     } catch {
-      userContext += '\\nTruck records were not loaded because the user lacks truck-read permission or the fleet data is temporarily unavailable.'
+      userContext += '\nTruck records were not loaded because the user lacks truck-read permission or the fleet data is temporarily unavailable.'
     }
     try {
       await requireRolePermission(request, 'maintenance', 'read')
@@ -70,9 +70,9 @@ export async function POST(request: NextRequest) {
         db.maintenanceRecord.count({ where: { isDeleted: false, isOilChange: true } }),
         db.maintenanceRecord.count({ where: { isDeleted: false } })
       ])
-      userContext += `\\nLive maintenance snapshot (permission checked; organization-scoped): ${maintenanceCount} truck maintenance records, ${oilChangeCount} oil-change records, ${jobCardsOpen} open/in-progress workshop job cards.`
+      userContext += `\nLive maintenance snapshot (permission checked; organization-scoped): ${maintenanceCount} truck maintenance records, ${oilChangeCount} oil-change records, ${jobCardsOpen} open/in-progress workshop job cards.`
     } catch {
-      userContext += '\\nMaintenance records were not loaded because the user lacks maintenance-read permission or the data is temporarily unavailable.'
+      userContext += '\nMaintenance records were not loaded because the user lacks maintenance-read permission or the data is temporarily unavailable.'
     }
   } catch {
     // Public product guidance is intentionally available without an account.
