@@ -158,7 +158,7 @@ export function FleetAICopilot() {
             <input value={input} onChange={event => setInput(event.target.value)} placeholder={isArabic ? 'اكتب سؤالك...' : 'Ask Fleet Manager AI...'} aria-label="Message" className="h-11 min-w-0 flex-1 rounded-xl border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
             <button type="submit" disabled={!input.trim() || loading} aria-label="Send message" className="rounded-xl bg-primary p-3 text-primary-foreground disabled:opacity-50"><Send className="h-4 w-4" /></button>
           </form>
-          <p className="px-3 pb-2 text-center text-[10px] text-muted-foreground">{isArabic ? 'قد تخطئ إجابات الذكاء الاصطناعي. تحقق قبل إجراء التغييرات.' : 'AI can make mistakes. Verify instructions before changing records.'}</p>
+          <p className="px-3 pb-2 text-center text-[10px] text-muted-foreground">{isArabic ? 'قد يخطئ الذكاء الاصطناعي. أكّد التغييرات بنفسك. قد تُعالج بيانات الأسطول ذات الصلة عبر مزود الذكاء الاصطناعي.' : 'AI can make mistakes. Confirm changes yourself. Relevant fleet details may be processed by the AI provider to answer you.'}</p>
         </section>
       )}
       <button onClick={() => setOpen(value => !value)} aria-label="Open Fleet Manager AI" className="fixed bottom-5 right-5 z-[90] flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xl transition-transform hover:scale-105">
