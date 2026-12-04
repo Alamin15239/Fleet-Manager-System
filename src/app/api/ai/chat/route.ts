@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/auth'
+import { requireRolePermission } from '@/lib/permission-middleware'
+import { db } from '@/lib/db'
 import { rateLimit } from '@/lib/rate-limiter'
 
 export const runtime = 'nodejs'
@@ -45,6 +47,33 @@ export async function POST(request: NextRequest) {
     const user = await requireAuth(request)
     audience = 'authenticated'
     userContext = `Authenticated role: ${user.role}. Organization scope: ${user.organizationSlug || 'assigned organization'}.`
+    try {
+      await requireRolePermission(request, 'trucks', 'read')
+      const [truckCount, activeTruckCount, trucks] = await Promise.all([
+        db.truck.count({ where: { isDeleted: false } }),
+        db.truck.count({ where: { isDeleted: false, status: 'ACTIVE' } }),
+        db.truck.findMany({
+          where: { isDeleted: false },
+          select: { licensePlate: true, make: true, model: true, year: true, status: true, currentMileage: true },
+          orderBy: { createdAt: 'desc' },
+          take: 8
+        })
+      ])
+      userContext += `\\nLive fleet snapshot (permission checked; organization-scoped): ${truckCount} trucks total, ${activeTruckCount} active. Recent trucks: ${JSON.stringify(trucks)}.`
+    } catch {
+      userContext += '\\nTruck records were not loaded because the user lacks truck-read permission or the fleet data is temporarily unavailable.'
+    }
+    try {
+      await requireRolePermission(request, 'maintenance', 'read')
+      const [jobCardsOpen, oilChangeCount, maintenanceCount] = await Promise.all([
+        db.workshopJobCard.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
+        db.maintenanceRecord.count({ where: { isDeleted: false, isOilChange: true } }),
+        db.maintenanceRecord.count({ where: { isDeleted: false } })
+      ])
+      userContext += `\\nLive maintenance snapshot (permission checked; organization-scoped): ${maintenanceCount} truck maintenance records, ${oilChangeCount} oil-change records, ${jobCardsOpen} open/in-progress workshop job cards.`
+    } catch {
+      userContext += '\\nMaintenance records were not loaded because the user lacks maintenance-read permission or the data is temporarily unavailable.'
+    }
   } catch {
     // Public product guidance is intentionally available without an account.
   }
