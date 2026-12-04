@@ -44,6 +44,7 @@ export async function POST(request: NextRequest) {
   let userContext = ''
   let canReadTrucks = false
   let canReadMaintenance = false
+  let canReadReports = false
   let canCreateTruck = false
   let canCreateMaintenance = false
   let canReadTires = false
@@ -54,6 +55,7 @@ export async function POST(request: NextRequest) {
     userContext = `Authenticated role: ${user.role}. Organization scope: ${user.organizationSlug || 'assigned organization'}.`
     canReadTrucks = permissionManager.hasPermission('trucks', 'read')
     canReadMaintenance = permissionManager.hasPermission('maintenance', 'read')
+    canReadReports = permissionManager.hasPermission('reports', 'read')
     canCreateTruck = permissionManager.hasPermission('trucks', 'create')
     canCreateMaintenance = permissionManager.hasPermission('maintenance', 'create')
     canReadTires = permissionManager.hasPermission('tire-management', 'read')
@@ -97,6 +99,26 @@ export async function POST(request: NextRequest) {
       userContext += `\nLive maintenance snapshot (permission checked; organization-scoped): ${maintenanceCount} truck maintenance records, ${oilChangeCount} oil-change records, ${jobCardsOpen} open/in-progress workshop job cards.`
     } catch {
       userContext += '\nMaintenance records were not loaded because the user lacks maintenance-read permission or the data is temporarily unavailable.'
+    }
+    try {
+      if (!canReadReports) throw new Error('Permission denied')
+      const reportStart = new Date()
+      reportStart.setMonth(reportStart.getMonth() - 6)
+      const [truckCosts, trailerCosts] = await Promise.all([
+        db.maintenanceRecord.aggregate({
+          where: { isDeleted: false, datePerformed: { gte: reportStart } },
+          _count: { _all: true },
+          _sum: { partsCost: true, laborCost: true, totalCost: true }
+        }),
+        db.trailerMaintenanceRecord.aggregate({
+          where: { isDeleted: false, datePerformed: { gte: reportStart } },
+          _count: { _all: true },
+          _sum: { partsCost: true, laborCost: true, totalCost: true }
+        })
+      ])
+      userContext += `\\nSix-month maintenance cost snapshot (reports permission checked; truck and trailer maintenance records are separate from job-card totals): trucks: ${truckCosts._count._all} records, parts ${truckCosts._sum.partsCost ?? 0}, labor ${truckCosts._sum.laborCost ?? 0}, total ${truckCosts._sum.totalCost ?? 0}; trailers: ${trailerCosts._count._all} records, parts ${trailerCosts._sum.partsCost ?? 0}, labor ${trailerCosts._sum.laborCost ?? 0}, total ${trailerCosts._sum.totalCost ?? 0}.`
+    } catch {
+      userContext += '\\nCost summaries were not loaded because the user lacks report-read permission or report data is temporarily unavailable.'
     }
   } catch {
     // Public product guidance is intentionally available without an account.
