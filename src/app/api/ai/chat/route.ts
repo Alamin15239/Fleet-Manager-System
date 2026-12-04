@@ -157,6 +157,25 @@ export async function POST(request: NextRequest) {
         ...(canCreateMaintenance && canReadTrucks ? [{
           type: 'function' as const,
           function: {
+            name: 'propose_issue_spare_part',
+            description: 'Prepare a spare-parts issue from inventory to a truck. Identify inventory item by exact part number or exact name, truck by exact license plate, and provide a positive quantity. The user must confirm. This creates or reuses the truck open workshop job card.',
+            parameters: {
+              type: 'object',
+              properties: {
+                itemIdentifier: { type: 'string', minLength: 1, maxLength: 120 },
+                licensePlate: { type: 'string', minLength: 1, maxLength: 50 },
+                quantity: { type: 'number', exclusiveMinimum: 0, maximum: 100000 },
+                driverName: { type: 'string', maxLength: 160 },
+                notes: { type: 'string', maxLength: 2000 }
+              },
+              required: ['itemIdentifier', 'licensePlate', 'quantity'],
+              additionalProperties: false
+            }
+          }
+        }] : []),
+        ...(canCreateMaintenance && canReadTrucks ? [{
+          type: 'function' as const,
+          function: {
             name: 'propose_create_oil_change',
             description: 'Prepare an oil-change maintenance record for explicit confirmation. Use the exact truck license plate supplied by the user. Require service date; do not invent mileage or oil quantity.',
             parameters: {
@@ -290,6 +309,10 @@ export async function POST(request: NextRequest) {
         if (canCreateTruck && call.function?.name === 'propose_create_truck') {
           const valid = typeof args.vin === 'string' && args.vin.trim().length > 0 && args.vin.trim().length <= 100 && typeof args.make === 'string' && args.make.trim().length > 0 && args.make.trim().length <= 100 && typeof args.model === 'string' && args.model.trim().length > 0 && args.model.trim().length <= 100 && Number.isInteger(args.year) && args.year >= 1900 && args.year <= new Date().getFullYear() + 1 && typeof args.licensePlate === 'string' && args.licensePlate.trim().length > 0 && args.licensePlate.trim().length <= 50 && Number.isInteger(args.currentMileage) && args.currentMileage >= 0 && args.currentMileage <= 1000000000
           if (valid) action = { type: 'create_truck', payload: { vin: args.vin.trim(), make: args.make.trim(), model: args.model.trim(), year: args.year, licensePlate: args.licensePlate.trim(), currentMileage: args.currentMileage, ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), status: ['ACTIVE', 'INACTIVE', 'MAINTENANCE'].includes(args.status) ? args.status : 'ACTIVE' } }
+        }
+        if (canCreateMaintenance && canReadTrucks && call.function?.name === 'propose_issue_spare_part') {
+          const valid = typeof args.itemIdentifier === 'string' && args.itemIdentifier.trim().length > 0 && args.itemIdentifier.trim().length <= 120 && typeof args.licensePlate === 'string' && args.licensePlate.trim().length > 0 && args.licensePlate.trim().length <= 50 && typeof args.quantity === 'number' && Number.isFinite(args.quantity) && args.quantity > 0 && args.quantity <= 100000
+          if (valid) action = { type: 'issue_spare_part', payload: { itemIdentifier: args.itemIdentifier.trim(), licensePlate: args.licensePlate.trim(), quantity: args.quantity, ...(typeof args.driverName === 'string' && args.driverName.trim().length <= 160 ? { driverName: args.driverName.trim() } : {}), ...(typeof args.notes === 'string' && args.notes.trim().length <= 2000 ? { notes: args.notes.trim() } : {}) } }
         }
         if (canCreateMaintenance && canReadTrucks && call.function?.name === 'propose_create_job_card') {
           const parsedDate = typeof args.serviceDate === 'string' ? new Date(args.serviceDate) : null
