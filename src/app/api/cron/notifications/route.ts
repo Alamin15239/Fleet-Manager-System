@@ -46,6 +46,15 @@ async function runDocumentExpiryEmailAlerts(organizationSlug: string) {
   if (!process.env.RESEND_API_KEY) throw new Error('RESEND_API_KEY is not configured')
 
   const todayKey = dateKeyInRiyadh()
+  const notificationDay = Number(todayKey.slice(-2))
+  // Send one consolidated automatic email only on the 1st and 15th in Riyadh time.
+  if (notificationDay !== 1 && notificationDay !== 15) {
+    return { status: 'not-scheduled-day', sent: 0, date: todayKey }
+  }
+  // The daily cron may execute more than once; send at most once per scheduled date.
+  if (notificationSettings.documentExpiryDigestDate === todayKey) {
+    return { status: 'already-sent-today', sent: 0, date: todayKey }
+  }
   const requiredTruckDocumentTypes = ['Fire extinguisher', 'Operation card', 'Istimara', 'Insurance', 'Fahas']
   const [documents, trucks, drivers] = await Promise.all([
     db.vehicleDocument.findMany({
@@ -106,21 +115,6 @@ async function runDocumentExpiryEmailAlerts(organizationSlug: string) {
   dueDocuments.push(...missingDocuments)
   dueDocuments.sort((a, b) => a.daysLeft - b.daysLeft || a.owner.localeCompare(b.owner))
 
-  // Fingerprint only the underlying alert state, not the changing days-left value.
-  // This prevents an identical expiry/missing-document digest from being emailed every morning.
-  const digestFingerprint = JSON.stringify(dueDocuments
-    .map((document: any) => ({
-      id: document.id || null,
-      owner: document.id ? null : document.owner,
-      documentType: document.documentType,
-      expiryKey: document.expiryKey,
-      missing: Boolean(document.missing),
-    }))
-    .sort((a: any, b: any) => JSON.stringify(a).localeCompare(JSON.stringify(b))))
-  if (notificationSettings.documentExpiryDigestFingerprint === digestFingerprint) {
-    return { status: 'unchanged-since-last-email', sent: 0, included: dueDocuments.length }
-  }
-
   for (const document of dueDocuments as any[]) {
     if (!document.missing) document.shareUrl = await documentShareUrl(db, organizationSlug, document)
   }
@@ -132,7 +126,7 @@ async function runDocumentExpiryEmailAlerts(organizationSlug: string) {
         notifications: {
           ...notificationSettings,
           documentExpiryDigestDate: todayKey,
-          documentExpiryDigestFingerprint: '',
+          documentExpiryDigestFingerprint: digestFingerprint,
         } as any,
       },
     })
@@ -294,8 +288,7 @@ export async function GET(request: NextRequest) {
         const result = await withOrganization(organization, async () => {
           const notifications = await NotificationService.runNotificationChecks()
           const documentExpiry = await runDocumentExpiryEmailAlerts(organization.slug)
-          const documentAndDriverChanges = await runDocumentAndDriverChangeEmailAlerts(organization.slug)
-          return { ...notifications, documentExpiry, documentAndDriverChanges }
+          return { ...notifications, documentExpiry }
         })
         results.push({ organization: organization.slug, ...result })
       } catch (error) {
