@@ -133,7 +133,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Please send a valid chat message.' }, { status: 400 })
     }
 
-    const gatewayToken = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN
+    const gatewayToken = process.env.AI_GATEWAY_API_KEY || request.headers.get('x-vercel-oidc-token') || process.env.VERCEL_OIDC_TOKEN
     if (!gatewayToken) {
       return NextResponse.json({ error: 'AI assistant is not configured. Deploy on Vercel with AI Gateway OIDC enabled, or set AI_GATEWAY_API_KEY for non-Vercel environments.' }, { status: 503 })
     }
