@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
       } catch { /* Ignore malformed model tool arguments. */ }
     }
     return NextResponse.json({
-      message: typeof message?.content === 'string' && message.content.trim() ? message.content : action ? 'Please review the truck details below. Nothing has been saved yet.' : 'I can help you find the right page. What are you trying to do?',
+      message: typeof message?.content === 'string' && message.content.trim() ? message.content : action ? 'Please review the proposed operation below. Nothing has been saved yet.' : 'I can help you find the right page. What are you trying to do?',
       navigation,
       action
     }, { headers: { 'Cache-Control': 'no-store' } })
