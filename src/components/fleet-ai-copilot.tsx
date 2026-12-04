@@ -1,0 +1,96 @@
+'use client'
+
+import { useState, useEffect, useRef } from 'react'
+import { usePathname, useRouter } from 'next/navigation'
+import { Bot, X, Send, Sparkles, ArrowRight, Loader2, MessageCircle } from 'lucide-react'
+import { useAuth } from '@/contexts/auth-context'
+import { useLanguage } from '@/contexts/language-context'
+
+type Message = { role: 'user' | 'assistant'; content: string }
+type Navigation = { label: string; href: string; reason: string } | null
+
+const suggestions = {
+  en: ['How do I create a workshop job card?', 'How does tire lifecycle tracking work?', 'Where can I record an oil change?', 'What can Fleet Manager do?'],
+  ar: ['كيف أنشئ بطاقة عمل للورشة؟', 'كيف يعمل تتبع دورة حياة الإطارات؟', 'أين أسجل تغيير الزيت؟', 'ما وظائف نظام إدارة الأسطول؟']
+}
+
+export function FleetAICopilot() {
+  const [open, setOpen] = useState(false)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [input, setInput] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [navigation, setNavigation] = useState<Navigation>(null)
+  const endRef = useRef<HTMLDivElement>(null)
+  const pathname = usePathname()
+  const router = useRouter()
+  const { isAuthenticated } = useAuth()
+  const { language } = useLanguage()
+  const isArabic = language === 'ar'
+
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, loading, open])
+
+  async function sendMessage(value = input) {
+    const content = value.trim()
+    if (!content || loading) return
+    const next = [...messages, { role: 'user' as const, content }]
+    setMessages(next)
+    setInput('')
+    setLoading(true)
+    setNavigation(null)
+    try {
+      const response = await fetch('/api/ai/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: next, page: pathname || '/', language })
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Assistant unavailable')
+      setMessages([...next, { role: 'assistant', content: data.message }])
+      setNavigation(data.navigation || null)
+    } catch (error) {
+      setMessages([...next, { role: 'assistant', content: error instanceof Error ? error.message : 'Please try again.' }])
+    } finally { setLoading(false) }
+  }
+
+  return (
+    <>
+      {open && (
+        <section dir={isArabic ? 'rtl' : 'ltr'} aria-label="Fleet Manager AI assistant" className="fixed bottom-24 right-4 z-[90] flex h-[min(680px,calc(100dvh-8rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl sm:right-6">
+          <header className="flex items-center justify-between border-b bg-primary px-4 py-3 text-primary-foreground">
+            <div className="flex items-center gap-3">
+              <span className="rounded-xl bg-white/15 p-2"><Bot className="h-5 w-5" /></span>
+              <div><div className="font-semibold">Fleet Manager AI</div><div className="text-xs opacity-80">{isAuthenticated ? (isArabic ? 'مساعدك داخل النظام' : 'Your in-app assistant') : (isArabic ? 'مساعد المنتج' : 'Product guide')}</div></div>
+            </div>
+            <button onClick={() => setOpen(false)} aria-label="Close assistant" className="rounded-lg p-2 hover:bg-white/15"><X className="h-5 w-5" /></button>
+          </header>
+          <div className="flex-1 space-y-3 overflow-y-auto p-4">
+            {messages.length === 0 && (
+              <div className="space-y-4">
+                <div className="rounded-xl bg-muted p-4">
+                  <Sparkles className="mb-2 h-5 w-5 text-primary" />
+                  <p className="font-semibold">{isArabic ? 'مرحباً! كيف يمكنني مساعدتك؟' : 'Hello! How can I help you?'}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{isArabic ? 'اسألني عن أي ميزة أو إجراء في إدارة الأسطول.' : 'Ask me about any Fleet Manager feature or workflow.'}</p>
+                </div>
+                <div className="space-y-2">
+                  {suggestions[isArabic ? 'ar' : 'en'].map(item => <button key={item} onClick={() => sendMessage(item)} className="flex w-full items-center justify-between rounded-lg border p-3 text-left text-sm hover:bg-muted"><span>{item}</span><ArrowRight className="h-4 w-4 shrink-0 opacity-60" /></button>)}
+                </div>
+              </div>
+            )}
+            {messages.map((message, index) => <div key={index} className={message.role === 'user' ? 'ml-8 rounded-2xl rounded-br-sm bg-primary p-3 text-sm text-primary-foreground' : 'mr-5 whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-muted p-3 text-sm'}>{message.content}</div>)}
+            {navigation && <div className="rounded-xl border p-3"><p className="mb-2 text-xs text-muted-foreground">{navigation.reason}</p><button onClick={() => { router.push(navigation!.href); setOpen(false) }} className="flex w-full items-center justify-between rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">{isArabic ? 'فتح الصفحة' : 'Open page'}<ArrowRight className="h-4 w-4" /></button></div>}
+            {loading && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{isArabic ? 'يفكر...' : 'Thinking...'}</div>}
+            <div ref={endRef} />
+          </div>
+          <form onSubmit={event => { event.preventDefault(); void sendMessage() }} className="flex items-center gap-2 border-t p-3">
+            <input value={input} onChange={event => setInput(event.target.value)} placeholder={isArabic ? 'اكتب سؤالك...' : 'Ask Fleet Manager AI...'} aria-label="Message" className="h-11 min-w-0 flex-1 rounded-xl border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+            <button type="submit" disabled={!input.trim() || loading} aria-label="Send message" className="rounded-xl bg-primary p-3 text-primary-foreground disabled:opacity-50"><Send className="h-4 w-4" /></button>
+          </form>
+          <p className="px-3 pb-2 text-center text-[10px] text-muted-foreground">{isArabic ? 'قد تخطئ إجابات الذكاء الاصطناعي. تحقق قبل إجراء التغييرات.' : 'AI can make mistakes. Verify instructions before changing records.'}</p>
+        </section>
+      )}
+      <button onClick={() => setOpen(value => !value)} aria-label="Open Fleet Manager AI" className="fixed bottom-5 right-5 z-[90] flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xl transition-transform hover:scale-105">
+        {open ? <X className="h-6 w-6" /> : <MessageCircle className="h-6 w-6" />}
+      </button>
+    </>
+  )
+}
