@@ -1,5 +1,4 @@
 import { db } from './db'
-import { EmailService } from './email-service'
 
 interface NotificationSettings {
   email?: boolean
@@ -410,18 +409,8 @@ export class NotificationService {
           metadata: {}
         }
       })
-      if (data.truckId) {
-        const truck = await db.truck.findUnique({ where: { id: data.truckId } })
-        if (truck) {
-          await EmailService.sendMaintenanceNotification({
-            type: data.type === 'overdue' ? 'overdue' : 'upcoming',
-            truck,
-            message: data.message
-          })
-        }
-      } else if (data.emailSubject) {
-        await EmailService.sendAdminFleetNotification(data.emailSubject, data.message)
-      }
+      // Maintenance alerts remain available in the in-app notification center.
+      // Automatic email delivery is consolidated into the 1st/15th monthly digest.
       console.log(`Notification created: ${data.title}`)
       return true
   }
