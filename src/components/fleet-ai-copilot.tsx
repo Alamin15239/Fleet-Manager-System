@@ -8,6 +8,7 @@ import { useLanguage } from '@/contexts/language-context'
 
 type Message = { role: 'user' | 'assistant'; content: string }
 type Navigation = { label: string; href: string; reason: string } | null
+type ProposedAction = { type: 'create_truck'; payload: { vin: string; make: string; model: string; year: number; licensePlate: string; currentMileage: number; driverName?: string; status: 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE' } } | null
 
 const suggestions = {
   en: ['How do I create a workshop job card?', 'How does tire lifecycle tracking work?', 'Where can I record an oil change?', 'What can Fleet Manager do?'],
@@ -20,6 +21,8 @@ export function FleetAICopilot() {
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [navigation, setNavigation] = useState<Navigation>(null)
+  const [proposedAction, setProposedAction] = useState<ProposedAction>(null)
+  const [actionBusy, setActionBusy] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
   const pathname = usePathname()
   const router = useRouter()
@@ -37,6 +40,7 @@ export function FleetAICopilot() {
     setInput('')
     setLoading(true)
     setNavigation(null)
+    setProposedAction(null)
     try {
       const response = await fetch('/api/ai/chat', {
         method: 'POST',
@@ -47,9 +51,28 @@ export function FleetAICopilot() {
       if (!response.ok) throw new Error(data.error || 'Assistant unavailable')
       setMessages([...next, { role: 'assistant', content: data.message }])
       setNavigation(data.navigation || null)
+      setProposedAction(data.action || null)
     } catch (error) {
       setMessages([...next, { role: 'assistant', content: error instanceof Error ? error.message : 'Please try again.' }])
     } finally { setLoading(false) }
+  }
+
+  async function confirmAction() {
+    if (!proposedAction || actionBusy) return
+    setActionBusy(true)
+    try {
+      const response = await fetch('/api/trucks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(proposedAction.payload)
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Truck registration failed')
+      setProposedAction(null)
+      setMessages(current => [...current, { role: 'assistant', content: isArabic ? 'تم تسجيل الشاحنة بنجاح.' : 'Truck registered successfully.' }])
+    } catch (error) {
+      setMessages(current => [...current, { role: 'assistant', content: error instanceof Error ? error.message : 'Unable to register truck.' }])
+    } finally { setActionBusy(false) }
   }
 
   return (
@@ -77,6 +100,17 @@ export function FleetAICopilot() {
               </div>
             )}
             {messages.map((message, index) => <div key={index} className={message.role === 'user' ? 'ml-8 rounded-2xl rounded-br-sm bg-primary p-3 text-sm text-primary-foreground' : 'mr-5 whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-muted p-3 text-sm'}>{message.content}</div>)}
+            {proposedAction && <div className="space-y-3 rounded-xl border border-primary/30 p-3">
+              <div className="font-semibold">{isArabic ? 'مراجعة تسجيل الشاحنة' : 'Review truck registration'}</div>
+              <dl className="grid grid-cols-2 gap-2 text-xs">
+                {Object.entries(proposedAction.payload).map(([key, value]) => <div key={key} className="rounded-lg bg-muted p-2"><dt className="text-muted-foreground">{key}</dt><dd className="break-words font-medium">{String(value)}</dd></div>)}
+              </dl>
+              <p className="text-xs text-muted-foreground">{isArabic ? 'لن يتم حفظ أي شيء حتى تؤكد.' : 'Nothing is saved until you confirm. Your existing permissions will be checked again.'}</p>
+              <div className="flex gap-2">
+                <button onClick={() => setProposedAction(null)} disabled={actionBusy} className="flex-1 rounded-lg border px-3 py-2 text-sm">{isArabic ? 'إلغاء' : 'Cancel'}</button>
+                <button onClick={() => void confirmAction()} disabled={actionBusy} className="flex-1 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">{actionBusy ? (isArabic ? 'جارٍ الحفظ...' : 'Saving...') : (isArabic ? 'تأكيد التسجيل' : 'Confirm registration')}</button>
+              </div>
+            </div>}
             {navigation && <div className="rounded-xl border p-3"><p className="mb-2 text-xs text-muted-foreground">{navigation.reason}</p><button onClick={() => { router.push(navigation!.href); setOpen(false) }} className="flex w-full items-center justify-between rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">{isArabic ? 'فتح الصفحة' : 'Open page'}<ArrowRight className="h-4 w-4" /></button></div>}
             {loading && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{isArabic ? 'يفكر...' : 'Thinking...'}</div>}
             <div ref={endRef} />
