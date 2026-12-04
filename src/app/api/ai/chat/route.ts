@@ -58,9 +58,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Please send a valid chat message.' }, { status: 400 })
     }
 
-    const apiKey = process.env.AI_GATEWAY_API_KEY || process.env.OPENAI_API_KEY
-    if (!apiKey) {
-      return NextResponse.json({ error: 'AI assistant is not configured yet. Set AI_GATEWAY_API_KEY in the production environment.' }, { status: 503 })
+    const gatewayToken = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN
+    if (!gatewayToken) {
+      return NextResponse.json({ error: 'AI assistant is not configured. Deploy on Vercel with AI Gateway OIDC enabled, or set AI_GATEWAY_API_KEY for non-Vercel environments.' }, { status: 503 })
     }
 
     const system = SYSTEM_PROMPT
@@ -72,9 +72,9 @@ export async function POST(request: NextRequest) {
 
     const response = await fetch(process.env.AI_GATEWAY_URL || 'https://ai-gateway.vercel.sh/v1/chat/completions', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: process.env.FLEET_AI_MODEL || 'openai/gpt-4o-mini',
+        model: process.env.FLEET_AI_MODEL || 'deepseek/deepseek-v4.1-flash-1017',
         temperature: 0.3,
         max_tokens: 900,
         messages: [{ role: 'system', content: system }, ...messages.map((m: any) => ({ role: m.role, content: m.content }))],
