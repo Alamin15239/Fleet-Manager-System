@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireAuth } from '@/lib/auth'
-import { requireRolePermission } from '@/lib/permission-middleware'
+import { getRolePermissionManager } from '@/lib/permission-middleware'
 import { db } from '@/lib/db'
 import { rateLimit } from '@/lib/rate-limiter'
 
@@ -43,12 +42,20 @@ export async function POST(request: NextRequest) {
 
   let audience: 'public' | 'authenticated' = 'public'
   let userContext = ''
+  let canReadTrucks = false
+  let canReadMaintenance = false
+  let canCreateTruck = false
+  let canCreateMaintenance = false
   try {
-    const user = await requireAuth(request)
+    const { user, permissionManager } = await getRolePermissionManager(request)
     audience = 'authenticated'
     userContext = `Authenticated role: ${user.role}. Organization scope: ${user.organizationSlug || 'assigned organization'}.`
+    canReadTrucks = permissionManager.hasPermission('trucks', 'read')
+    canReadMaintenance = permissionManager.hasPermission('maintenance', 'read')
+    canCreateTruck = permissionManager.hasPermission('trucks', 'create')
+    canCreateMaintenance = permissionManager.hasPermission('maintenance', 'create')
     try {
-      await requireRolePermission(request, 'trucks', 'read')
+      if (!canReadTrucks) throw new Error('Permission denied')
       const [truckCount, activeTruckCount, trucks] = await Promise.all([
         db.truck.count({ where: { isDeleted: false } }),
         db.truck.count({ where: { isDeleted: false, status: 'ACTIVE' } }),
@@ -64,7 +71,7 @@ export async function POST(request: NextRequest) {
       userContext += '\nTruck records were not loaded because the user lacks truck-read permission or the fleet data is temporarily unavailable.'
     }
     try {
-      await requireRolePermission(request, 'maintenance', 'read')
+      if (!canReadMaintenance) throw new Error('Permission denied')
       const [jobCardsOpen, oilChangeCount, maintenanceCount] = await Promise.all([
         db.workshopJobCard.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
         db.maintenanceRecord.count({ where: { isDeleted: false, isOilChange: true } }),
@@ -108,7 +115,7 @@ export async function POST(request: NextRequest) {
         max_tokens: 900,
         messages: [{ role: 'system', content: system }, ...messages.map((m: any) => ({ role: m.role, content: m.content }))],
         tools: [
-        ...(audience === 'authenticated' ? [{
+        ...(canCreateTruck ? [{
           type: 'function' as const,
           function: {
             name: 'propose_create_truck',
@@ -130,7 +137,7 @@ export async function POST(request: NextRequest) {
             }
           }
         }] : []),
-        ...(audience === 'authenticated' ? [{
+        ...(canCreateMaintenance && canReadTrucks ? [{
           type: 'function' as const,
           function: {
             name: 'propose_create_oil_change',
@@ -154,7 +161,7 @@ export async function POST(request: NextRequest) {
             }
           }
         }] : []),
-        ...(audience === 'authenticated' ? [{
+        ...(canCreateMaintenance && canReadTrucks ? [{
           type: 'function' as const,
           function: {
             name: 'propose_create_job_card',
@@ -214,16 +221,16 @@ export async function POST(request: NextRequest) {
           const destination = NAVIGATION.find(item => item.href === args.destination)
           if (destination) navigation = { ...destination, reason: String(args.reason || '').slice(0, 240) }
         }
-        if (audience === 'authenticated' && call.function?.name === 'propose_create_truck') {
+        if (canCreateTruck && call.function?.name === 'propose_create_truck') {
           const valid = typeof args.vin === 'string' && args.vin.trim() && typeof args.make === 'string' && args.make.trim() && typeof args.model === 'string' && args.model.trim() && Number.isInteger(args.year) && args.year >= 1900 && args.year <= new Date().getFullYear() + 1 && typeof args.licensePlate === 'string' && args.licensePlate.trim() && Number.isInteger(args.currentMileage) && args.currentMileage >= 0
           if (valid) action = { type: 'create_truck', payload: { vin: args.vin.trim(), make: args.make.trim(), model: args.model.trim(), year: args.year, licensePlate: args.licensePlate.trim(), currentMileage: args.currentMileage, ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), status: ['ACTIVE', 'INACTIVE', 'MAINTENANCE'].includes(args.status) ? args.status : 'ACTIVE' } }
         }
-        if (audience === 'authenticated' && call.function?.name === 'propose_create_job_card') {
+        if (canCreateMaintenance && canReadTrucks && call.function?.name === 'propose_create_job_card') {
           const parsedDate = typeof args.serviceDate === 'string' ? new Date(args.serviceDate) : null
           const valid = typeof args.licensePlate === 'string' && args.licensePlate.trim() && parsedDate && !Number.isNaN(parsedDate.getTime()) && typeof args.serviceType === 'string' && args.serviceType.trim()
           if (valid) action = { type: 'create_job_card', payload: { licensePlate: args.licensePlate.trim(), serviceDate: parsedDate.toISOString(), serviceType: args.serviceType.trim(), ...(typeof args.reportedIssue === 'string' && args.reportedIssue.trim() ? { reportedIssue: args.reportedIssue.trim().slice(0, 2000) } : {}), ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), ...(typeof args.technicianName === 'string' && args.technicianName.trim() ? { technicianName: args.technicianName.trim() } : {}), ...(Number.isInteger(args.odometerKm) && args.odometerKm >= 0 ? { odometerKm: args.odometerKm } : {}), priority: ['LOW', 'NORMAL', 'HIGH', 'URGENT'].includes(args.priority) ? args.priority : 'NORMAL' } }
         }
-        if (audience === 'authenticated' && call.function?.name === 'propose_create_oil_change') {
+        if (canCreateMaintenance && canReadTrucks && call.function?.name === 'propose_create_oil_change') {
           const parsedDate = typeof args.datePerformed === 'string' ? new Date(args.datePerformed) : null
           const valid = typeof args.licensePlate === 'string' && args.licensePlate.trim() && parsedDate && !Number.isNaN(parsedDate.getTime())
           if (valid) action = { type: 'create_oil_change', payload: { licensePlate: args.licensePlate.trim(), datePerformed: parsedDate.toISOString(), ...(Number.isInteger(args.currentMileage) && args.currentMileage >= 0 ? { currentMileage: args.currentMileage } : {}), ...(typeof args.oilQuantityLiters === 'number' && args.oilQuantityLiters > 0 && args.oilQuantityLiters <= 500 ? { oilQuantityLiters: args.oilQuantityLiters } : {}), ...(Number.isInteger(args.oilChangeInterval) && args.oilChangeInterval > 0 ? { oilChangeInterval: args.oilChangeInterval } : {}), partsCost: typeof args.partsCost === 'number' && args.partsCost >= 0 ? args.partsCost : 0, laborCost: typeof args.laborCost === 'number' && args.laborCost >= 0 ? args.laborCost : 0, serviceType: 'OIL CHANGE', isOilChange: true, status: 'COMPLETED', ...(typeof args.description === 'string' && args.description.trim() ? { description: args.description.trim().slice(0, 2000) } : {}), ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), ...(typeof args.mechanicName === 'string' && args.mechanicName.trim() ? { mechanicName: args.mechanicName.trim() } : {}) } }
