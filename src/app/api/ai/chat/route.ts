@@ -104,6 +104,30 @@ export async function POST(request: NextRequest) {
         ...(audience === 'authenticated' ? [{
           type: 'function' as const,
           function: {
+            name: 'propose_create_oil_change',
+            description: 'Prepare an oil-change maintenance record for explicit confirmation. Use the exact truck license plate supplied by the user. Require service date; do not invent mileage or oil quantity.',
+            parameters: {
+              type: 'object',
+              properties: {
+                licensePlate: { type: 'string', minLength: 1, maxLength: 50 },
+                datePerformed: { type: 'string', minLength: 10, maxLength: 40 },
+                currentMileage: { type: 'integer', minimum: 0 },
+                oilQuantityLiters: { type: 'number', exclusiveMinimum: 0, maximum: 500 },
+                oilChangeInterval: { type: 'integer', minimum: 1, maximum: 100000 },
+                partsCost: { type: 'number', minimum: 0, maximum: 10000000 },
+                laborCost: { type: 'number', minimum: 0, maximum: 10000000 },
+                description: { type: 'string', maxLength: 2000 },
+                driverName: { type: 'string', maxLength: 120 },
+                mechanicName: { type: 'string', maxLength: 120 }
+              },
+              required: ['licensePlate', 'datePerformed'],
+              additionalProperties: false
+            }
+          }
+        }] : []),
+        ...(audience === 'authenticated' ? [{
+          type: 'function' as const,
+          function: {
             name: 'propose_create_job_card',
             description: 'Prepare a workshop job card for explicit user confirmation. Use the truck license plate, never guess a database ID. Call only when plate, service date, and service type are known.',
             parameters: {
@@ -169,6 +193,11 @@ export async function POST(request: NextRequest) {
           const parsedDate = typeof args.serviceDate === 'string' ? new Date(args.serviceDate) : null
           const valid = typeof args.licensePlate === 'string' && args.licensePlate.trim() && parsedDate && !Number.isNaN(parsedDate.getTime()) && typeof args.serviceType === 'string' && args.serviceType.trim()
           if (valid) action = { type: 'create_job_card', payload: { licensePlate: args.licensePlate.trim(), serviceDate: parsedDate.toISOString(), serviceType: args.serviceType.trim(), ...(typeof args.reportedIssue === 'string' && args.reportedIssue.trim() ? { reportedIssue: args.reportedIssue.trim().slice(0, 2000) } : {}), ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), ...(typeof args.technicianName === 'string' && args.technicianName.trim() ? { technicianName: args.technicianName.trim() } : {}), ...(Number.isInteger(args.odometerKm) && args.odometerKm >= 0 ? { odometerKm: args.odometerKm } : {}), priority: ['LOW', 'NORMAL', 'HIGH', 'URGENT'].includes(args.priority) ? args.priority : 'NORMAL' } }
+        }
+        if (audience === 'authenticated' && call.function?.name === 'propose_create_oil_change') {
+          const parsedDate = typeof args.datePerformed === 'string' ? new Date(args.datePerformed) : null
+          const valid = typeof args.licensePlate === 'string' && args.licensePlate.trim() && parsedDate && !Number.isNaN(parsedDate.getTime())
+          if (valid) action = { type: 'create_oil_change', payload: { licensePlate: args.licensePlate.trim(), datePerformed: parsedDate.toISOString(), ...(Number.isInteger(args.currentMileage) && args.currentMileage >= 0 ? { currentMileage: args.currentMileage } : {}), ...(typeof args.oilQuantityLiters === 'number' && args.oilQuantityLiters > 0 && args.oilQuantityLiters <= 500 ? { oilQuantityLiters: args.oilQuantityLiters } : {}), ...(Number.isInteger(args.oilChangeInterval) && args.oilChangeInterval > 0 ? { oilChangeInterval: args.oilChangeInterval } : {}), partsCost: typeof args.partsCost === 'number' && args.partsCost >= 0 ? args.partsCost : 0, laborCost: typeof args.laborCost === 'number' && args.laborCost >= 0 ? args.laborCost : 0, serviceType: 'OIL CHANGE', isOilChange: true, status: 'COMPLETED', ...(typeof args.description === 'string' && args.description.trim() ? { description: args.description.trim().slice(0, 2000) } : {}), ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), ...(typeof args.mechanicName === 'string' && args.mechanicName.trim() ? { mechanicName: args.mechanicName.trim() } : {}) } }
         }
       } catch { /* Ignore malformed model tool arguments. */ }
     }
