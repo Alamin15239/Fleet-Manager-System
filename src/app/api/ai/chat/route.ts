@@ -32,7 +32,7 @@ Known navigation destinations: {{navigation}}.
 Explain trucks, trailers, workshop job cards, maintenance records, oil changes, tires and tire lifecycle, inventory, mechanics, purchase invoices, reports, analytics, documents, alerts, users, permissions, and settings.
 A workshop job card represents a central workshop visit; related maintenance activities should be associated with the vehicle's open job card where the application supports it.
 Never claim you changed data, accessed private records, or completed an operation. Do not request passwords, tokens, or sensitive credentials.
-For actions that create, edit, delete, import, or otherwise change records, explain the required steps and direct the user to the correct page. State that changes must be reviewed and explicitly confirmed in the application. Never invent features, prices, or user-specific data.
+For actions that create, edit, delete, import, or otherwise change records, use an available propose_* tool only after collecting all required fields. A proposal is NOT an executed action. Never invent required values; ask the user for missing values. The user must review and explicitly confirm every proposed write in the UI. Never invent features, prices, or user-specific data.
 For public visitors, explain product capabilities and guide them to demo or signup; do not disclose internal/customer data.`
 
 export async function POST(request: NextRequest) {
@@ -78,7 +78,30 @@ export async function POST(request: NextRequest) {
         temperature: 0.3,
         max_tokens: 900,
         messages: [{ role: 'system', content: system }, ...messages.map((m: any) => ({ role: m.role, content: m.content }))],
-        tools: [{
+        tools: [
+        ...(audience === 'authenticated' ? [{
+          type: 'function' as const,
+          function: {
+            name: 'propose_create_truck',
+            description: 'Prepare a truck registration for the user to review and explicitly confirm. Never call unless all required fields were supplied by the user.',
+            parameters: {
+              type: 'object',
+              properties: {
+                vin: { type: 'string', minLength: 1, maxLength: 100 },
+                make: { type: 'string', minLength: 1, maxLength: 100 },
+                model: { type: 'string', minLength: 1, maxLength: 100 },
+                year: { type: 'integer', minimum: 1900, maximum: 2100 },
+                licensePlate: { type: 'string', minLength: 1, maxLength: 50 },
+                currentMileage: { type: 'integer', minimum: 0 },
+                driverName: { type: 'string', maxLength: 120 },
+                status: { type: 'string', enum: ['ACTIVE', 'INACTIVE', 'MAINTENANCE'] }
+              },
+              required: ['vin', 'make', 'model', 'year', 'licensePlate', 'currentMileage'],
+              additionalProperties: false
+            }
+          }
+        }] : []),
+        {
           type: 'function',
           function: {
             name: 'navigate_to_page',
@@ -106,18 +129,26 @@ export async function POST(request: NextRequest) {
 
     const result = await response.json()
     const message = result.choices?.[0]?.message
-    const toolCall = message?.tool_calls?.find((call: any) => call.function?.name === 'navigate_to_page')
+    const toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls : []
     let navigation = null
-    if (toolCall) {
+    let action = null
+    for (const call of toolCalls) {
       try {
-        const args = JSON.parse(toolCall.function.arguments)
-        const destination = NAVIGATION.find(item => item.href === args.destination)
-        if (destination) navigation = { ...destination, reason: String(args.reason || '').slice(0, 240) }
+        const args = JSON.parse(call.function?.arguments || '{}')
+        if (call.function?.name === 'navigate_to_page') {
+          const destination = NAVIGATION.find(item => item.href === args.destination)
+          if (destination) navigation = { ...destination, reason: String(args.reason || '').slice(0, 240) }
+        }
+        if (audience === 'authenticated' && call.function?.name === 'propose_create_truck') {
+          const valid = typeof args.vin === 'string' && args.vin.trim() && typeof args.make === 'string' && args.make.trim() && typeof args.model === 'string' && args.model.trim() && Number.isInteger(args.year) && args.year >= 1900 && args.year <= new Date().getFullYear() + 1 && typeof args.licensePlate === 'string' && args.licensePlate.trim() && Number.isInteger(args.currentMileage) && args.currentMileage >= 0
+          if (valid) action = { type: 'create_truck', payload: { vin: args.vin.trim(), make: args.make.trim(), model: args.model.trim(), year: args.year, licensePlate: args.licensePlate.trim(), currentMileage: args.currentMileage, ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), status: ['ACTIVE', 'INACTIVE', 'MAINTENANCE'].includes(args.status) ? args.status : 'ACTIVE' } }
+        }
       } catch { /* Ignore malformed model tool arguments. */ }
     }
     return NextResponse.json({
-      message: typeof message?.content === 'string' ? message.content : 'I can help you find the right page. What are you trying to do?',
-      navigation
+      message: typeof message?.content === 'string' && message.content.trim() ? message.content : action ? 'Please review the truck details below. Nothing has been saved yet.' : 'I can help you find the right page. What are you trying to do?',
+      navigation,
+      action
     }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Fleet AI request failed:', error)
