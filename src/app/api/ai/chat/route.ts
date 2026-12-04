@@ -101,6 +101,28 @@ export async function POST(request: NextRequest) {
             }
           }
         }] : []),
+        ...(audience === 'authenticated' ? [{
+          type: 'function' as const,
+          function: {
+            name: 'propose_create_job_card',
+            description: 'Prepare a workshop job card for explicit user confirmation. Use the truck license plate, never guess a database ID. Call only when plate, service date, and service type are known.',
+            parameters: {
+              type: 'object',
+              properties: {
+                licensePlate: { type: 'string', minLength: 1, maxLength: 50 },
+                serviceDate: { type: 'string', minLength: 10, maxLength: 40 },
+                serviceType: { type: 'string', minLength: 1, maxLength: 120 },
+                reportedIssue: { type: 'string', maxLength: 2000 },
+                driverName: { type: 'string', maxLength: 120 },
+                technicianName: { type: 'string', maxLength: 120 },
+                odometerKm: { type: 'integer', minimum: 0 },
+                priority: { type: 'string', enum: ['LOW', 'NORMAL', 'HIGH', 'URGENT'] }
+              },
+              required: ['licensePlate', 'serviceDate', 'serviceType'],
+              additionalProperties: false
+            }
+          }
+        }] : []),
         {
           type: 'function',
           function: {
@@ -142,6 +164,11 @@ export async function POST(request: NextRequest) {
         if (audience === 'authenticated' && call.function?.name === 'propose_create_truck') {
           const valid = typeof args.vin === 'string' && args.vin.trim() && typeof args.make === 'string' && args.make.trim() && typeof args.model === 'string' && args.model.trim() && Number.isInteger(args.year) && args.year >= 1900 && args.year <= new Date().getFullYear() + 1 && typeof args.licensePlate === 'string' && args.licensePlate.trim() && Number.isInteger(args.currentMileage) && args.currentMileage >= 0
           if (valid) action = { type: 'create_truck', payload: { vin: args.vin.trim(), make: args.make.trim(), model: args.model.trim(), year: args.year, licensePlate: args.licensePlate.trim(), currentMileage: args.currentMileage, ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), status: ['ACTIVE', 'INACTIVE', 'MAINTENANCE'].includes(args.status) ? args.status : 'ACTIVE' } }
+        }
+        if (audience === 'authenticated' && call.function?.name === 'propose_create_job_card') {
+          const parsedDate = typeof args.serviceDate === 'string' ? new Date(args.serviceDate) : null
+          const valid = typeof args.licensePlate === 'string' && args.licensePlate.trim() && parsedDate && !Number.isNaN(parsedDate.getTime()) && typeof args.serviceType === 'string' && args.serviceType.trim()
+          if (valid) action = { type: 'create_job_card', payload: { licensePlate: args.licensePlate.trim(), serviceDate: parsedDate.toISOString(), serviceType: args.serviceType.trim(), ...(typeof args.reportedIssue === 'string' && args.reportedIssue.trim() ? { reportedIssue: args.reportedIssue.trim().slice(0, 2000) } : {}), ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), ...(typeof args.technicianName === 'string' && args.technicianName.trim() ? { technicianName: args.technicianName.trim() } : {}), ...(Number.isInteger(args.odometerKm) && args.odometerKm >= 0 ? { odometerKm: args.odometerKm } : {}), priority: ['LOW', 'NORMAL', 'HIGH', 'URGENT'].includes(args.priority) ? args.priority : 'NORMAL' } }
         }
       } catch { /* Ignore malformed model tool arguments. */ }
     }
