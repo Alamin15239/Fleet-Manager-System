@@ -8,7 +8,7 @@ import { useLanguage } from '@/contexts/language-context'
 
 type Message = { role: 'user' | 'assistant'; content: string }
 type Navigation = { label: string; href: string; reason: string } | null
-type ProposedAction = { type: 'create_truck'; payload: { vin: string; make: string; model: string; year: number; licensePlate: string; currentMileage: number; driverName?: string; status: 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE' } } | { type: 'create_job_card'; payload: { licensePlate: string; serviceDate: string; serviceType: string; reportedIssue?: string; driverName?: string; technicianName?: string; odometerKm?: number; priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT' } } | null
+type ProposedAction = { type: 'create_truck'; payload: { vin: string; make: string; model: string; year: number; licensePlate: string; currentMileage: number; driverName?: string; status: 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE' } } | { type: 'create_oil_change'; payload: { licensePlate: string; datePerformed: string; currentMileage?: number; oilQuantityLiters?: number; oilChangeInterval?: number; partsCost: number; laborCost: number; serviceType: string; isOilChange: true; status: 'COMPLETED'; description?: string; driverName?: string; mechanicName?: string } } | { type: 'create_job_card'; payload: { licensePlate: string; serviceDate: string; serviceType: string; reportedIssue?: string; driverName?: string; technicianName?: string; odometerKm?: number; priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT' } } | null
 
 const suggestions = {
   en: ['How do I create a workshop job card?', 'How does tire lifecycle tracking work?', 'Where can I record an oil change?', 'What can Fleet Manager do?'],
@@ -74,27 +74,37 @@ export function FleetAICopilot() {
         if (!lookup.ok) throw new Error(lookupResult.error || 'Unable to find the selected truck')
         const matches = (Array.isArray(lookupResult.data) ? lookupResult.data : []).filter((truck: any) => String(truck.licensePlate || '').trim().toLocaleLowerCase() === proposedAction.payload.licensePlate.trim().toLocaleLowerCase())
         if (matches.length !== 1) throw new Error(matches.length ? 'More than one truck has this plate. Please resolve the duplicate plate first.' : 'No truck found with that exact license plate. Check the plate and try again.')
-        response = await fetch('/api/job-cards', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            truckId: matches[0].id,
-            serviceDate: proposedAction.payload.serviceDate,
-            serviceType: proposedAction.payload.serviceType,
-            reportedIssue: proposedAction.payload.reportedIssue,
-            driverName: proposedAction.payload.driverName,
-            technicianName: proposedAction.payload.technicianName,
-            odometerKm: proposedAction.payload.odometerKm,
-            priority: proposedAction.payload.priority,
-            items: [{ type: 'SERVICE', description: proposedAction.payload.serviceType, quantity: 1, remarks: proposedAction.payload.reportedIssue || '' }]
+        if (proposedAction.type === 'create_oil_change') {
+          response = await fetch('/api/maintenance', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...proposedAction.payload, truckId: matches[0].id, vehiclePlateNumber: matches[0].licensePlate })
           })
-        })
+        } else {
+          response = await fetch('/api/job-cards', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              truckId: matches[0].id,
+              serviceDate: proposedAction.payload.serviceDate,
+              serviceType: proposedAction.payload.serviceType,
+              reportedIssue: proposedAction.payload.reportedIssue,
+              driverName: proposedAction.payload.driverName,
+              technicianName: proposedAction.payload.technicianName,
+              odometerKm: proposedAction.payload.odometerKm,
+              priority: proposedAction.payload.priority,
+              items: [{ type: 'SERVICE', description: proposedAction.payload.serviceType, quantity: 1, remarks: proposedAction.payload.reportedIssue || '' }]
+            })
+          })
+        }
       }
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'The requested operation failed')
       const successMessage = proposedAction.type === 'create_truck'
         ? (isArabic ? 'تم تسجيل الشاحنة بنجاح.' : 'Truck registered successfully.')
-        : (result.reusedExisting
+        : proposedAction.type === 'create_oil_change'
+          ? (isArabic ? 'تم تسجيل تغيير الزيت وربطه ببطاقة العمل المفتوحة أو بطاقة جديدة.' : 'Oil change recorded and linked to the existing open job card, or a new one if none was open.')
+          : (result.reusedExisting
           ? (isArabic ? 'تمت إضافة الخدمة إلى بطاقة العمل المفتوحة الحالية.' : 'Service added to the vehicle’s existing open job card.')
           : (isArabic ? 'تم إنشاء بطاقة العمل بنجاح.' : 'Workshop job card created successfully.'))
       setProposedAction(null)
