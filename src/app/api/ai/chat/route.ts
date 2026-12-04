@@ -1,0 +1,126 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { requireAuth } from '@/lib/auth'
+import { rateLimit } from '@/lib/rate-limiter'
+
+export const runtime = 'nodejs'
+export const maxDuration = 30
+
+const NAVIGATION = [
+  { label: 'Dashboard', href: '/' },
+  { label: 'Trucks', href: '/trucks' },
+  { label: 'Trailers', href: '/trailers' },
+  { label: 'Tire management', href: '/tire-management' },
+  { label: 'Workshop job cards', href: '/job-cards' },
+  { label: 'Oil changes', href: '/oil-changes' },
+  { label: 'Maintenance', href: '/maintenance' },
+  { label: 'Mechanics', href: '/mechanics' },
+  { label: 'Inventory', href: '/inventory' },
+  { label: 'Purchase invoices', href: '/purchase-invoices' },
+  { label: 'Reports', href: '/reports' },
+  { label: 'Analytics', href: '/advanced-analytics' },
+  { label: 'Users', href: '/users' },
+  { label: 'Settings', href: '/settings' },
+  { label: 'Demo', href: '/demo' },
+  { label: 'Sign up', href: '/signup' },
+]
+
+const SYSTEM_PROMPT = `You are Fleet Manager Pro Copilot, the product guide for a truck and trailer fleet maintenance platform.
+Help users understand features and complete workflows. Be accurate, concise, and give numbered steps.
+Support English and Arabic; answer in the language used by the user.
+Current application page: {{page}}. User area: {{audience}}. Current UI language: {{language}}.
+Known navigation destinations: {{navigation}}.
+Explain trucks, trailers, workshop job cards, maintenance records, oil changes, tires and tire lifecycle, inventory, mechanics, purchase invoices, reports, analytics, documents, alerts, users, permissions, and settings.
+A workshop job card represents a central workshop visit; related maintenance activities should be associated with the vehicle's open job card where the application supports it.
+Never claim you changed data, accessed private records, or completed an operation. Do not request passwords, tokens, or sensitive credentials.
+For actions that create, edit, delete, import, or otherwise change records, explain the required steps and direct the user to the correct page. State that changes must be reviewed and explicitly confirmed in the application. Never invent features, prices, or user-specific data.
+For public visitors, explain product capabilities and guide them to demo or signup; do not disclose internal/customer data.`
+
+export async function POST(request: NextRequest) {
+  const limit = rateLimit(request, { windowMs: 60_000, maxRequests: 20 })
+  if (!limit.success) return NextResponse.json({ error: 'Too many messages. Please wait a minute and try again.' }, { status: 429 })
+
+  let audience: 'public' | 'authenticated' = 'public'
+  let userContext = ''
+  try {
+    const user = await requireAuth(request)
+    audience = 'authenticated'
+    userContext = `Authenticated role: ${user.role}. Organization scope: ${user.organizationSlug || 'assigned organization'}.`
+  } catch {
+    // Public product guidance is intentionally available without an account.
+  }
+
+  try {
+    const body = await request.json()
+    const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : []
+    const page = typeof body.page === 'string' ? body.page.slice(0, 160) : '/'
+    const language = body.language === 'ar' ? 'Arabic' : 'English'
+    if (!messages.length || messages.some((m: any) => !['user', 'assistant'].includes(m?.role) || typeof m?.content !== 'string' || m.content.length > 4000)) {
+      return NextResponse.json({ error: 'Please send a valid chat message.' }, { status: 400 })
+    }
+
+    const apiKey = process.env.AI_GATEWAY_API_KEY || process.env.OPENAI_API_KEY
+    if (!apiKey) {
+      return NextResponse.json({ error: 'AI assistant is not configured yet. Set AI_GATEWAY_API_KEY in the production environment.' }, { status: 503 })
+    }
+
+    const system = SYSTEM_PROMPT
+      .replace('{{page}}', page)
+      .replace('{{audience}}', audience)
+      .replace('{{language}}', language)
+      .replace('{{navigation}}', NAVIGATION.map(item => `${item.label}: ${item.href}`).join('\n'))
+      + '\n' + userContext
+
+    const response = await fetch(process.env.AI_GATEWAY_URL || 'https://ai-gateway.vercel.sh/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: process.env.FLEET_AI_MODEL || 'openai/gpt-4o-mini',
+        temperature: 0.3,
+        max_tokens: 900,
+        messages: [{ role: 'system', content: system }, ...messages.map((m: any) => ({ role: m.role, content: m.content }))],
+        tools: [{
+          type: 'function',
+          function: {
+            name: 'navigate_to_page',
+            description: 'Offer to navigate the user to a known Fleet Manager page when it directly helps answer their question.',
+            parameters: {
+              type: 'object',
+              properties: {
+                destination: { type: 'string', enum: NAVIGATION.map(item => item.href) },
+                reason: { type: 'string' }
+              },
+              required: ['destination', 'reason'],
+              additionalProperties: false
+            }
+          }
+        }],
+        tool_choice: 'auto'
+      }),
+      signal: AbortSignal.timeout(25_000)
+    })
+
+    if (!response.ok) {
+      console.error('Fleet AI provider error:', response.status, (await response.text()).slice(0, 500))
+      return NextResponse.json({ error: 'The assistant is temporarily unavailable. Please try again.' }, { status: 502 })
+    }
+
+    const result = await response.json()
+    const message = result.choices?.[0]?.message
+    const toolCall = message?.tool_calls?.find((call: any) => call.function?.name === 'navigate_to_page')
+    let navigation = null
+    if (toolCall) {
+      try {
+        const args = JSON.parse(toolCall.function.arguments)
+        const destination = NAVIGATION.find(item => item.href === args.destination)
+        if (destination) navigation = { ...destination, reason: String(args.reason || '').slice(0, 240) }
+      } catch { /* Ignore malformed model tool arguments. */ }
+    }
+    return NextResponse.json({
+      message: typeof message?.content === 'string' ? message.content : 'I can help you find the right page. What are you trying to do?',
+      navigation
+    }, { headers: { 'Cache-Control': 'no-store' } })
+  } catch (error) {
+    console.error('Fleet AI request failed:', error)
+    return NextResponse.json({ error: 'Unable to process your message right now.' }, { status: 500 })
+  }
+}
