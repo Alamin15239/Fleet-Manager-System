@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Please send a valid chat message.' }, { status: 400 })
     }
 
-    const gatewayToken = process.env.AI_GATEWAY_API_KEY || request.headers.get('x-vercel-oidc-token') || process.env.VERCEL_OIDC_TOKEN
+    const gatewayToken = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN
     if (!gatewayToken) {
       return NextResponse.json({ error: 'AI assistant is not configured. Deploy on Vercel with AI Gateway OIDC enabled, or set AI_GATEWAY_API_KEY for non-Vercel environments.' }, { status: 503 })
     }
@@ -127,7 +127,7 @@ export async function POST(request: NextRequest) {
       method: 'POST',
       headers: { Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: process.env.FLEET_AI_MODEL || 'deepseek/deepseek-v4.1-flash-1017',
+        model: process.env.FLEET_AI_MODEL || 'deepseek/deepseek-v4-flash',
         temperature: 0.3,
         max_tokens: 900,
         messages: [{ role: 'system', content: system }, ...messages.map((m: any) => ({ role: m.role, content: m.content }))],
