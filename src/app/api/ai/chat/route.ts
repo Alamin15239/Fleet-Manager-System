@@ -226,6 +226,29 @@ export async function POST(request: NextRequest) {
             }
           }
         }] : []),
+        ...(canReadTires && canCreateTireEvents ? [{
+          type: 'function' as const,
+          function: {
+            name: 'propose_tire_vehicle_event',
+            description: 'Prepare a tire installation, transfer, wheel-position change, or issue-to-vehicle operation for confirmation. Identify the tire by exact serial/TY code and destination by exact truck plate or trailer label. INSTALL, TRANSFER, and POSITION_CHANGE require wheel position.',
+            parameters: {
+              type: 'object',
+              properties: {
+                identifier: { type: 'string', minLength: 1, maxLength: 80 },
+                eventType: { type: 'string', enum: ['INSTALL', 'TRANSFER', 'POSITION_CHANGE', 'ISSUE'] },
+                vehicleType: { type: 'string', enum: ['truck', 'trailer'] },
+                vehicleLabel: { type: 'string', minLength: 1, maxLength: 80 },
+                position: { type: 'string', maxLength: 80 },
+                reason: { type: 'string', maxLength: 2000 },
+                driverName: { type: 'string', maxLength: 160 },
+                odometerKm: { type: 'integer', minimum: 0 },
+                cost: { type: 'number', minimum: 0, maximum: 10000000 }
+              },
+              required: ['identifier', 'eventType', 'vehicleType', 'vehicleLabel'],
+              additionalProperties: false
+            }
+          }
+        }] : []),
         {
           type: 'function',
           function: {
@@ -272,6 +295,12 @@ export async function POST(request: NextRequest) {
           const parsedDate = typeof args.serviceDate === 'string' ? new Date(args.serviceDate) : null
           const valid = typeof args.licensePlate === 'string' && args.licensePlate.trim().length > 0 && args.licensePlate.trim().length <= 50 && parsedDate && !Number.isNaN(parsedDate.getTime()) && typeof args.serviceType === 'string' && args.serviceType.trim().length > 0 && args.serviceType.trim().length <= 120
           if (valid) action = { type: 'create_job_card', payload: { licensePlate: args.licensePlate.trim(), serviceDate: parsedDate.toISOString(), serviceType: args.serviceType.trim(), ...(typeof args.reportedIssue === 'string' && args.reportedIssue.trim() ? { reportedIssue: args.reportedIssue.trim().slice(0, 2000) } : {}), ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), ...(typeof args.technicianName === 'string' && args.technicianName.trim() ? { technicianName: args.technicianName.trim() } : {}), ...(Number.isInteger(args.odometerKm) && args.odometerKm >= 0 ? { odometerKm: args.odometerKm } : {}), priority: ['LOW', 'NORMAL', 'HIGH', 'URGENT'].includes(args.priority) ? args.priority : 'NORMAL' } }
+        }
+        if (canReadTires && canCreateTireEvents && call.function?.name === 'propose_tire_vehicle_event') {
+          const allowedEvents = ['INSTALL', 'TRANSFER', 'POSITION_CHANGE', 'ISSUE']
+          const needsPosition = ['INSTALL', 'TRANSFER', 'POSITION_CHANGE'].includes(args.eventType)
+          const valid = typeof args.identifier === 'string' && args.identifier.trim().length > 0 && args.identifier.trim().length <= 80 && allowedEvents.includes(args.eventType) && ['truck', 'trailer'].includes(args.vehicleType) && typeof args.vehicleLabel === 'string' && args.vehicleLabel.trim().length > 0 && args.vehicleLabel.trim().length <= 80 && (!needsPosition || (typeof args.position === 'string' && args.position.trim().length > 0 && args.position.trim().length <= 80))
+          if (valid) action = { type: 'create_tire_vehicle_event', payload: { identifier: args.identifier.trim(), eventType: args.eventType, vehicleType: args.vehicleType, vehicleLabel: args.vehicleLabel.trim(), ...(typeof args.position === 'string' && args.position.trim().length <= 80 ? { position: args.position.trim() } : {}), ...(typeof args.reason === 'string' && args.reason.trim().length <= 2000 ? { reason: args.reason.trim() } : {}), ...(typeof args.driverName === 'string' && args.driverName.trim().length <= 160 ? { driverName: args.driverName.trim() } : {}), ...(Number.isInteger(args.odometerKm) && args.odometerKm >= 0 && args.odometerKm <= 1000000000 ? { odometerKm: args.odometerKm } : {}), ...(typeof args.cost === 'number' && args.cost >= 0 && args.cost <= 10000000 ? { cost: args.cost } : {}) } }
         }
         if (canReadTires && canCreateTireEvents && call.function?.name === 'propose_tire_lifecycle_event') {
           const allowedEvents = ['DAMAGE', 'REMOVE', 'REPAIR', 'INSPECT', 'DISPOSE']
