@@ -126,7 +126,6 @@ async function runDocumentExpiryEmailAlerts(organizationSlug: string) {
         notifications: {
           ...notificationSettings,
           documentExpiryDigestDate: todayKey,
-          documentExpiryDigestFingerprint: digestFingerprint,
         } as any,
       },
     })
@@ -161,7 +160,6 @@ async function runDocumentExpiryEmailAlerts(organizationSlug: string) {
       notifications: {
         ...notificationSettings,
         documentExpiryDigestDate: todayKey,
-        documentExpiryDigestFingerprint: digestFingerprint,
       } as any,
     },
   })
