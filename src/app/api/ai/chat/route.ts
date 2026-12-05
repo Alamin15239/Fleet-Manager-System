@@ -422,7 +422,9 @@ export async function POST(request: NextRequest) {
           const explicitDate = latestUserMessage.match(/\b20\d{2}-\d{2}-\d{2}\b/)?.[0]
           const dateIsExplicit = Boolean(explicitDate && parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === explicitDate)
           const valid = typeof args.licensePlate === 'string' && args.licensePlate.trim().length > 0 && args.licensePlate.trim().length <= 50 && parsedDate && !Number.isNaN(parsedDate.getTime()) && typeof args.serviceType === 'string' && args.serviceType.trim().length > 0 && args.serviceType.trim().length <= 120
-          if (!dateIsExplicit) {
+          if (!vehicleLookup) {
+            actionValidationMessage = 'I could not verify this exact truck and its open job-card status. Please check the license plate and try again; nothing has been saved.'
+          } else if (!dateIsExplicit) {
             actionValidationMessage = 'Please provide the workshop service date in YYYY-MM-DD format. I will not assume or invent a date.'
           } else if (valid) {
             action = {
