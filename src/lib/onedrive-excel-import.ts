@@ -229,6 +229,17 @@ export async function captureOneDriveWorkbookChanges() {
         .digest('hex')
       const baseUpdatedAt = recordId ? await getFleetRecordVersion(spec.entityType, recordId, importData) : null
       if (recordId) {
+        // Never supersede an already staged review item during a watcher scan.
+        // The authorized user must resolve it before a newer workbook version
+        // can replace its proposed changes.
+        const existingReview = await db.excelWorkbookChange.findFirst({
+          where: { sheetName: spec.sheet, recordId, status: { in: ['PENDING', 'CONFLICT'] } },
+          select: { id: true }
+        })
+        if (existingReview) continue
+      }
+
+      if (recordId) {
         await db.excelWorkbookChange.updateMany({
           where: { sheetName: spec.sheet, recordId, status: { in: ['PENDING', 'CONFLICT'] } },
           data: { status: 'SUPERSEDED' }
