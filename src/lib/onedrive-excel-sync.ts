@@ -9,6 +9,15 @@ export const ONEDRIVE_WORKBOOK_NAME = 'Fleet Manager Live Data.xlsx'
 const INTEGRATION_ID = 'primary'
 const LOCK_TIMEOUT_MS = 5 * 60 * 1000
 
+/** Increment the revision using SQL arithmetic; the Postgres runtime does not
+ * encode Prisma's atomic-operation object for Int fields correctly. */
+async function incrementOneDriveSyncRevision() {
+  await db.$executeRawUnsafe(
+    'UPDATE "onedrive_integrations" SET "syncRevision" = "syncRevision" + 1 WHERE "id" = $1',
+    INTEGRATION_ID
+  )
+}
+
 export function isOneDriveSyncLockStale(syncInProgressAt: Date | null | undefined) {
   return Boolean(syncInProgressAt && Date.now() - syncInProgressAt.getTime() > LOCK_TIMEOUT_MS)
 }
@@ -75,10 +84,10 @@ export async function ensureOrganizationWorkbookIsolated() {
       lastSyncStatus: 'NEVER',
       lastSyncError: null,
       syncInProgressAt: null,
-      syncRevision: { increment: 1 },
       lastSyncedRevision: 0
     }
   })
+  await incrementOneDriveSyncRevision()
   return { integration: updated, workbookName, detached: true }
 }
 
@@ -157,7 +166,7 @@ function decryptRefreshToken(encryptedToken: string) {
 
 export async function saveOneDriveConnection(refreshToken: string, connectedEmail: string | null) {
   const refreshTokenEncrypted = encryptRefreshToken(refreshToken)
-  return db.oneDriveIntegration.upsert({
+  await db.oneDriveIntegration.upsert({
     where: { id: INTEGRATION_ID },
     create: {
       id: INTEGRATION_ID,
@@ -178,10 +187,11 @@ export async function saveOneDriveConnection(refreshToken: string, connectedEmai
       lastSyncStatus: 'NEVER',
       lastSyncError: null,
       lastSyncAt: null,
-      syncInProgressAt: null,
-      syncRevision: { increment: 1 }
+      syncInProgressAt: null
     }
   })
+  await incrementOneDriveSyncRevision()
+  return db.oneDriveIntegration.findUniqueOrThrow({ where: { id: INTEGRATION_ID } })
 }
 
 async function refreshAccessToken(refreshTokenEncrypted: string): Promise<{ access_token: string; refresh_token?: string }> {
@@ -273,8 +283,22 @@ export async function downloadOneDriveWorkbook() {
   return Buffer.from(await response.arrayBuffer())
 }
 
-function latestUpdatedAt(...values: (Date | null | undefined)[]) {
-  return values.reduce<Date | null>((latest, value) => value && (!latest || value > latest) ? value : latest, null)
+function normalizeTimestamp(value: unknown): Date | null {
+  if (value == null) return null
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : new Date(value.getTime())
+  const serialized = typeof value === 'string' || typeof value === 'number'
+    ? value
+    : String(value)
+  if (!serialized) return null
+  const parsed = new Date(serialized)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+function latestUpdatedAt(...values: unknown[]) {
+  return values.reduce<Date | null>((latest, value) => {
+    const candidate = normalizeTimestamp(value)
+    return candidate && (!latest || candidate.getTime() > latest.getTime()) ? candidate : latest
+  }, null)
 }
 
 export async function getFleetRecordVersion(entityType: string, id: string, rowData?: unknown) {
@@ -299,14 +323,14 @@ export async function getFleetRecordVersion(entityType: string, id: string, rowD
     return latestUpdatedAt(trailer.updatedAt, maintenance._max.updatedAt, jobCards._max.updatedAt, tires._max.updatedAt)
   }
   if (entityType === 'MAINTENANCE' && rowData && typeof rowData === 'object' && String((rowData as Record<string, unknown>)['Asset Type'] || '').toLowerCase() === 'trailer') {
-    return (await db.trailerMaintenanceRecord.findUnique({ where: { id }, select: { updatedAt: true } }))?.updatedAt || null
+    return normalizeTimestamp((await db.trailerMaintenanceRecord.findUnique({ where: { id }, select: { updatedAt: true } }))?.updatedAt)
   }
   if (entityType === 'MAINTENANCE' || entityType === 'OIL_CHANGE') {
-    return (await db.maintenanceRecord.findUnique({ where: { id }, select: { updatedAt: true } }))?.updatedAt || null
+    return normalizeTimestamp((await db.maintenanceRecord.findUnique({ where: { id }, select: { updatedAt: true } }))?.updatedAt)
   }
-  if (entityType === 'TIRE') return (await db.tire.findUnique({ where: { id }, select: { updatedAt: true } }))?.updatedAt || null
-  if (entityType === 'JOBCARD') return (await db.workshopJobCard.findUnique({ where: { id }, select: { updatedAt: true } }))?.updatedAt || null
-  if (entityType === 'VEHICLE_DOCUMENT') return (await db.vehicleDocument.findUnique({ where: { id }, select: { updatedAt: true } }))?.updatedAt || null
+  if (entityType === 'TIRE') return normalizeTimestamp((await db.tire.findUnique({ where: { id }, select: { updatedAt: true } }))?.updatedAt)
+  if (entityType === 'JOBCARD') return normalizeTimestamp((await db.workshopJobCard.findUnique({ where: { id }, select: { updatedAt: true } }))?.updatedAt)
+  if (entityType === 'VEHICLE_DOCUMENT') return normalizeTimestamp((await db.vehicleDocument.findUnique({ where: { id }, select: { updatedAt: true } }))?.updatedAt)
   if (entityType === 'SPARE_PART') {
     const rows = await db.$queryRawUnsafe<any[]>('SELECT i."updatedAt", MAX(t."createdAt") AS "lastMovementAt" FROM "inventory_items" i LEFT JOIN "inventory_transactions" t ON t."itemId"=i."id" WHERE i."id"=$1 GROUP BY i."id"', id)
     return rows[0] ? latestUpdatedAt(rows[0].updatedAt, rows[0].lastMovementAt) : null
@@ -824,10 +848,7 @@ export async function syncOneDriveWorkbook(): Promise<OneDriveSyncResult> {
   const { integration } = await ensureOrganizationWorkbookIsolated()
   if (!integration) return { connected: false, success: false, error: null }
 
-  await db.oneDriveIntegration.update({
-    where: { id: INTEGRATION_ID },
-    data: { syncRevision: { increment: 1 } }
-  })
+  await incrementOneDriveSyncRevision()
 
   const staleLock = new Date(Date.now() - LOCK_TIMEOUT_MS)
   const claim = await db.oneDriveIntegration.updateMany({
