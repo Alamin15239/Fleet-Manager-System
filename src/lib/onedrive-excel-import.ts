@@ -83,6 +83,13 @@ export async function captureOneDriveWorkbookChanges() {
   const integration = await db.oneDriveIntegration.findUnique({ where: { id: 'primary' } })
   if (!integration?.driveItemId) throw new Error('Connect OneDrive and create the live workbook first.')
 
+  // Keep all staged review rows immutable until an authorized user resolves them.
+  // Do not scan and replace their proposed payloads with a newer workbook snapshot.
+  const pendingReviewCount = await db.excelWorkbookChange.count({ where: { status: { in: ['PENDING', 'CONFLICT'] } } })
+  if (pendingReviewCount > 0) {
+    return { scanned: 0, queued: 0, unchanged: false, pendingReviewCount, reviewBlocked: true }
+  }
+
   const sourceBytes = await downloadOneDriveWorkbook()
   const sourceHash = createHash('sha256').update(sourceBytes.toString('base64')).digest('hex')
   if (sourceHash === integration.lastWorkbookHash) return { scanned: 0, queued: 0, unchanged: true }
