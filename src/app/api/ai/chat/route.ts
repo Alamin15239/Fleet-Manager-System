@@ -28,13 +28,13 @@ const NAVIGATION = [
 const SYSTEM_PROMPT = `You are Fleet Manager Pro Copilot, the product guide for a truck and trailer fleet maintenance platform.
 Help users understand features and complete workflows. Be accurate, concise, and give numbered steps.
 Support English and Arabic; answer in the language used by the user.
-Current application page: {{page}}. User area: {{audience}}. Current UI language: {{language}}.
+Current date: {{currentDate}}. Current application page: {{page}}. User area: {{audience}}. Current UI language: {{language}}.
 Known navigation destinations: {{navigation}}.
 Explain trucks, trailers, workshop job cards, maintenance records, oil changes, tires and tire lifecycle, inventory, mechanics, purchase invoices, reports, analytics, documents, alerts, users, permissions, and settings.
 A workshop job card represents a central workshop visit; related maintenance activities should be associated with the vehicle's open job card where the application supports it.
 Never claim you changed data, accessed private records, or completed an operation. Do not request passwords, tokens, or sensitive credentials.
 For actions that create, edit, delete, import, or otherwise change records, use an available propose_* tool only after collecting all required fields. A proposal is NOT an executed action. Never invent required values; ask the user for missing values. The user must review and explicitly confirm every proposed write in the UI. Never invent features, prices, or user-specific data.
-For public visitors, explain product capabilities and guide them to demo or signup; do not disclose internal/customer data.`
+For public visitors, explain product capabilities and guide them to demo or signup; do not disclose internal/customer data. For workshop job cards, NEVER invent or infer a service date: only propose one when the user's latest message explicitly contains an ISO date in YYYY-MM-DD format; otherwise ask the user for that date. Use only vehicle/job-card/maintenance facts included in the live context. Never claim a lookup happened if the context does not contain its result. If asked why an earlier operation failed, do not guess or blame missing fields; explain that the exact server cause is unknown unless an actual server error detail is supplied.`
 
 export async function POST(request: NextRequest) {
   const limit = rateLimit(request, { windowMs: 60_000, maxRequests: 20 })
@@ -133,6 +133,69 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Please send a valid chat message.' }, { status: 400 })
     }
 
+    const latestUserMessage = [...messages].reverse().find((item: any) => item.role === 'user')?.content || ''
+    const currentDate = new Date().toISOString().slice(0, 10)
+    let vehicleLookup: { truckId: string; licensePlate: string; make: string; model: string; year: number; currentMileage: number; status: string; openJobCard: { jobNumber: string; status: string; serviceDate: string; serviceType: string } | null; latestMaintenance: { datePerformed: string; serviceType: string; currentMileage: number | null; isOilChange: boolean; description: string | null } | null } | null = null
+
+    // Resolve a mentioned Saudi-style plate against the tenant database before asking the model.
+    const plateMention = latestUserMessage.match(/\b\d{4}\s*[A-Z]{3}\b/i)
+    if (audience === 'authenticated' && canReadTrucks && canReadMaintenance && plateMention) {
+      try {
+        const normalizedPlate = plateMention[0].replace(/[^a-z0-9]/gi, '').toUpperCase()
+        const candidates = await db.truck.findMany({
+          where: { isDeleted: false, licensePlate: { contains: plateMention[0].trim().slice(0, 4), mode: 'insensitive' } },
+          select: { id: true, licensePlate: true, make: true, model: true, year: true, currentMileage: true, status: true },
+          take: 20
+        })
+        const matches = candidates.filter((truck: any) => String(truck.licensePlate || '').replace(/[^a-z0-9]/gi, '').toUpperCase() === normalizedPlate)
+        if (matches.length === 1) {
+          const truck = matches[0]
+          const [openCards, latestRecords] = await Promise.all([
+            db.workshopJobCard.findMany({
+              where: { truckId: truck.id, status: { in: ['OPEN', 'IN_PROGRESS'] } },
+              select: { jobNumber: true, status: true, serviceDate: true, serviceType: true },
+              orderBy: [{ serviceDate: 'desc' }, { createdAt: 'desc' }],
+              take: 5
+            }),
+            db.maintenanceRecord.findMany({
+              where: { truckId: truck.id, isDeleted: false },
+              select: { datePerformed: true, serviceType: true, currentMileage: true, isOilChange: true, description: true },
+              orderBy: [{ datePerformed: 'desc' }, { createdAt: 'desc' }],
+              take: 5
+            })
+          ])
+          vehicleLookup = {
+            truckId: truck.id,
+            licensePlate: truck.licensePlate,
+            make: truck.make,
+            model: truck.model,
+            year: truck.year,
+            currentMileage: truck.currentMileage,
+            status: truck.status,
+            openJobCard: openCards[0] ? {
+              jobNumber: openCards[0].jobNumber,
+              status: openCards[0].status,
+              serviceDate: openCards[0].serviceDate.toISOString(),
+              serviceType: openCards[0].serviceType
+            } : null,
+            latestMaintenance: latestRecords[0] ? {
+              datePerformed: latestRecords[0].datePerformed.toISOString(),
+              serviceType: latestRecords[0].serviceType,
+              currentMileage: latestRecords[0].currentMileage,
+              isOilChange: latestRecords[0].isOilChange,
+              description: latestRecords[0].description
+            } : null
+          }
+          userContext += `\nExact vehicle lookup for ${truck.licensePlate}: ${JSON.stringify(vehicleLookup)}. This lookup is based on the exact normalized license plate and tenant database.`
+        } else {
+          userContext += `\nExact vehicle lookup for plate ${plateMention[0]}: ${matches.length ? 'multiple matching trucks; do not choose one' : 'no exact truck match'}. Ask the user to resolve the plate; do not invent vehicle details.`
+        }
+      } catch (lookupError) {
+        console.error('Fleet AI vehicle preflight lookup failed:', lookupError)
+        userContext += `\nExact vehicle/job-card lookup for ${plateMention[0]} failed. Do not claim that open job-card or maintenance history was checked; ask the user to retry or open the Workshop Job Cards page.`
+      }
+    }
+
     // Prefer the user's direct Gemini key; this bypasses Vercel AI Gateway billing.
     const geminiApiKey = process.env.GeminiAPIKey || process.env.GEMINI_API_KEY
     const deepseekApiKey = process.env.DEEPSEEK_API_KEY
@@ -158,6 +221,7 @@ export async function POST(request: NextRequest) {
       .replace('{{page}}', page)
       .replace('{{audience}}', audience)
       .replace('{{language}}', language)
+      .replace('{{currentDate}}', currentDate)
       .replace('{{navigation}}', NAVIGATION.map(item => `${item.label}: ${item.href}`).join('\n'))
       + '\n' + userContext
 
@@ -337,6 +401,7 @@ export async function POST(request: NextRequest) {
     const toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls : []
     let navigation = null
     let action = null
+    let actionValidationMessage: string | null = null
     for (const call of toolCalls) {
       try {
         const args = JSON.parse(call.function?.arguments || '{}')
@@ -354,8 +419,27 @@ export async function POST(request: NextRequest) {
         }
         if (canCreateMaintenance && canReadTrucks && call.function?.name === 'propose_create_job_card') {
           const parsedDate = typeof args.serviceDate === 'string' ? new Date(args.serviceDate) : null
+          const explicitDate = latestUserMessage.match(/\b20\d{2}-\d{2}-\d{2}\b/)?.[0]
+          const dateIsExplicit = Boolean(explicitDate && parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === explicitDate)
           const valid = typeof args.licensePlate === 'string' && args.licensePlate.trim().length > 0 && args.licensePlate.trim().length <= 50 && parsedDate && !Number.isNaN(parsedDate.getTime()) && typeof args.serviceType === 'string' && args.serviceType.trim().length > 0 && args.serviceType.trim().length <= 120
-          if (valid) action = { type: 'create_job_card', payload: { licensePlate: args.licensePlate.trim(), serviceDate: parsedDate.toISOString(), serviceType: args.serviceType.trim(), ...(typeof args.reportedIssue === 'string' && args.reportedIssue.trim() ? { reportedIssue: args.reportedIssue.trim().slice(0, 2000) } : {}), ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}), ...(typeof args.technicianName === 'string' && args.technicianName.trim() ? { technicianName: args.technicianName.trim() } : {}), ...(Number.isInteger(args.odometerKm) && args.odometerKm >= 0 ? { odometerKm: args.odometerKm } : {}), priority: ['LOW', 'NORMAL', 'HIGH', 'URGENT'].includes(args.priority) ? args.priority : 'NORMAL' } }
+          if (!dateIsExplicit) {
+            actionValidationMessage = 'Please provide the workshop service date in YYYY-MM-DD format. I will not assume or invent a date.'
+          } else if (valid) {
+            action = {
+              type: 'create_job_card',
+              payload: {
+                licensePlate: args.licensePlate.trim(),
+                serviceDate: parsedDate!.toISOString(),
+                serviceType: args.serviceType.trim(),
+                ...(typeof args.reportedIssue === 'string' && args.reportedIssue.trim() ? { reportedIssue: args.reportedIssue.trim().slice(0, 2000) } : {}),
+                ...(typeof args.driverName === 'string' && args.driverName.trim() ? { driverName: args.driverName.trim() } : {}),
+                ...(typeof args.technicianName === 'string' && args.technicianName.trim() ? { technicianName: args.technicianName.trim() } : {}),
+                ...(Number.isInteger(args.odometerKm) && args.odometerKm >= 0 ? { odometerKm: args.odometerKm } : {}),
+                priority: ['LOW', 'NORMAL', 'HIGH', 'URGENT'].includes(args.priority) ? args.priority : 'NORMAL'
+              },
+              existingOpenJobCard: vehicleLookup?.openJobCard || null
+            }
+          }
         }
         if (canReadTires && canCreateTireEvents && call.function?.name === 'propose_tire_vehicle_event') {
           const allowedEvents = ['INSTALL', 'TRANSFER', 'POSITION_CHANGE', 'ISSUE']
@@ -376,7 +460,7 @@ export async function POST(request: NextRequest) {
       } catch { /* Ignore malformed model tool arguments. */ }
     }
     return NextResponse.json({
-      message: action ? 'Please review the proposed operation below. Nothing has been saved yet.' : typeof message?.content === 'string' && message.content.trim() ? message.content : 'I can help you find the right page. What are you trying to do?',
+      message: action ? 'Please review the proposed operation below. Nothing has been saved yet.' : actionValidationMessage || (typeof message?.content === 'string' && message.content.trim() ? message.content : 'I can help you find the right page. What are you trying to do.'),
       navigation,
       action
     }, { headers: { 'Cache-Control': 'no-store' } })
