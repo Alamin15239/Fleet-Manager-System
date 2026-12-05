@@ -145,7 +145,7 @@ export async function POST(request: NextRequest) {
       : (process.env.AI_GATEWAY_URL || 'https://ai-gateway.vercel.sh/v1/chat/completions')
     const providerToken = useDirectDeepSeek ? deepseekApiKey : gatewayToken
     const model = useDirectDeepSeek
-      ? (process.env.FLEET_AI_MODEL || 'deepseek-flash')
+      ? (process.env.DEEPSEEK_MODEL || 'deepseek-flash')
       : (process.env.FLEET_AI_MODEL || 'deepseek/deepseek-v4-flash')
 
     const system = SYSTEM_PROMPT
