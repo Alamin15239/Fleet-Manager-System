@@ -137,8 +137,12 @@ export async function POST(request: NextRequest) {
     const currentDate = new Date().toISOString().slice(0, 10)
     let vehicleLookup: { truckId: string; licensePlate: string; make: string; model: string; year: number; currentMileage: number; status: string; openJobCard: { jobNumber: string; status: string; serviceDate: string; serviceType: string } | null; latestMaintenance: { datePerformed: string; serviceType: string; currentMileage: number | null; isOilChange: boolean; description: string | null } | null } | null = null
 
-    // Resolve a mentioned Saudi-style plate against the tenant database before asking the model.
-    const plateMention = latestUserMessage.match(/\b\d{4}\s*[A-Z]{3}\b/i)
+    // Resolve the most recently mentioned Saudi-style plate from the recent conversation. This
+    // preserves the preflight when the user supplies a missing field (such as the date) in a follow-up.
+    const plateMention = [...messages].reverse()
+      .filter((item: any) => item.role === 'user')
+      .map((item: any) => item.content.match(/\b\d{4}\s*[A-Z]{3}\b/i))
+      .find(Boolean)
     if (audience === 'authenticated' && canReadTrucks && canReadMaintenance && plateMention) {
       try {
         const normalizedPlate = plateMention[0].replace(/[^a-z0-9]/gi, '').toUpperCase()
@@ -422,8 +426,12 @@ export async function POST(request: NextRequest) {
           const explicitDate = latestUserMessage.match(/\b20\d{2}-\d{2}-\d{2}\b/)?.[0]
           const dateIsExplicit = Boolean(explicitDate && parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === explicitDate)
           const valid = typeof args.licensePlate === 'string' && args.licensePlate.trim().length > 0 && args.licensePlate.trim().length <= 50 && parsedDate && !Number.isNaN(parsedDate.getTime()) && typeof args.serviceType === 'string' && args.serviceType.trim().length > 0 && args.serviceType.trim().length <= 120
+          const actionPlate = typeof args.licensePlate === 'string' ? args.licensePlate.replace(/[^a-z0-9]/gi, '').toUpperCase() : ''
+          const verifiedPlate = vehicleLookup?.licensePlate.replace(/[^a-z0-9]/gi, '').toUpperCase()
           if (!vehicleLookup) {
             actionValidationMessage = 'I could not verify this exact truck and its open job-card status. Please check the license plate and try again; nothing has been saved.'
+          } else if (!actionPlate || actionPlate !== verifiedPlate) {
+            actionValidationMessage = `The proposed plate does not match the verified truck ${vehicleLookup.licensePlate}. Please use the exact verified plate; nothing has been saved.`
           } else if (!dateIsExplicit) {
             actionValidationMessage = 'Please provide the workshop service date in YYYY-MM-DD format. I will not assume or invent a date.'
           } else if (valid) {
