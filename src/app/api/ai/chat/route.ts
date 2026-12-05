@@ -143,13 +143,13 @@ export async function POST(request: NextRequest) {
     const useDirectGemini = Boolean(geminiApiKey)
     const useDirectDeepSeek = !useDirectGemini && Boolean(deepseekApiKey)
     const providerUrl = useDirectGemini
-      ? 'https://generativelanguage.googleapis.com/v1beta/chat/completions'
+      ? 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
       : useDirectDeepSeek
         ? 'https://api.deepseek.com/chat/completions'
         : (process.env.AI_GATEWAY_URL || 'https://ai-gateway.vercel.sh/v1/chat/completions')
     const providerToken = useDirectGemini ? geminiApiKey : useDirectDeepSeek ? deepseekApiKey : gatewayToken
     const model = useDirectGemini
-      ? (process.env.GEMINI_MODEL || 'gemini-2.5-flash')
+      ? (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')
       : useDirectDeepSeek
         ? (process.env.DEEPSEEK_MODEL || 'deepseek-flash')
         : (process.env.FLEET_AI_MODEL || 'deepseek/deepseek-v4-flash')
