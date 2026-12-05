@@ -133,10 +133,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Please send a valid chat message.' }, { status: 400 })
     }
 
+    // Prefer a direct DeepSeek API key when configured. This bypasses Vercel AI Gateway billing.
+    const deepseekApiKey = process.env.DEEPSEEK_API_KEY
     const gatewayToken = process.env.AI_GATEWAY_API_KEY || request.headers.get('x-vercel-oidc-token') || process.env.VERCEL_OIDC_TOKEN
-    if (!gatewayToken) {
-      return NextResponse.json({ error: 'AI assistant is not configured. Deploy on Vercel with AI Gateway OIDC enabled, or set AI_GATEWAY_API_KEY for non-Vercel environments.' }, { status: 503 })
+    if (!deepseekApiKey && !gatewayToken) {
+      return NextResponse.json({ error: 'AI assistant is not configured. Set DEEPSEEK_API_KEY in the server environment.' }, { status: 503 })
     }
+    const useDirectDeepSeek = Boolean(deepseekApiKey)
+    const providerUrl = useDirectDeepSeek
+      ? 'https://api.deepseek.com/chat/completions'
+      : (process.env.AI_GATEWAY_URL || 'https://ai-gateway.vercel.sh/v1/chat/completions')
+    const providerToken = useDirectDeepSeek ? deepseekApiKey : gatewayToken
+    const model = useDirectDeepSeek
+      ? (process.env.FLEET_AI_MODEL || 'deepseek-flash')
+      : (process.env.FLEET_AI_MODEL || 'deepseek/deepseek-v4-flash')
 
     const system = SYSTEM_PROMPT
       .replace('{{page}}', page)
@@ -145,11 +155,12 @@ export async function POST(request: NextRequest) {
       .replace('{{navigation}}', NAVIGATION.map(item => `${item.label}: ${item.href}`).join('\n'))
       + '\n' + userContext
 
-    const response = await fetch(process.env.AI_GATEWAY_URL || 'https://ai-gateway.vercel.sh/v1/chat/completions', {
+    const response = await fetch(providerUrl, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${providerToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: process.env.FLEET_AI_MODEL || 'deepseek/deepseek-v4-flash',
+        model,
+        ...(useDirectDeepSeek ? { thinking: { type: 'disabled' } } : {}),
         temperature: 0.3,
         max_tokens: 900,
         messages: [{ role: 'system', content: system }, ...messages.map((m: any) => ({ role: m.role, content: m.content }))],
