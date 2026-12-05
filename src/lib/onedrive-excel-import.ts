@@ -83,6 +83,13 @@ export async function captureOneDriveWorkbookChanges() {
   const integration = await db.oneDriveIntegration.findUnique({ where: { id: 'primary' } })
   if (!integration?.driveItemId) throw new Error('Connect OneDrive and create the live workbook first.')
 
+  // Keep all staged review rows immutable until an authorized user resolves them.
+  // Do not scan and replace their proposed payloads with a newer workbook snapshot.
+  const pendingReviewCount = await db.excelWorkbookChange.count({ where: { status: { in: ['PENDING', 'CONFLICT'] } } })
+  if (pendingReviewCount > 0) {
+    return { scanned: 0, queued: 0, unchanged: false, pendingReviewCount, reviewBlocked: true }
+  }
+
   const sourceBytes = await downloadOneDriveWorkbook()
   const sourceHash = createHash('sha256').update(sourceBytes.toString('base64')).digest('hex')
   if (sourceHash === integration.lastWorkbookHash) return { scanned: 0, queued: 0, unchanged: true }
@@ -228,6 +235,17 @@ export async function captureOneDriveWorkbookChanges() {
         .update(`${spec.sheet}\u001f${recordId || `new:${incoming.index}`}\u001f${jsonStringify(importData)}`)
         .digest('hex')
       const baseUpdatedAt = recordId ? await getFleetRecordVersion(spec.entityType, recordId, importData) : null
+      if (recordId) {
+        // Never supersede an already staged review item during a watcher scan.
+        // The authorized user must resolve it before a newer workbook version
+        // can replace its proposed changes.
+        const existingReview = await db.excelWorkbookChange.findFirst({
+          where: { sheetName: spec.sheet, recordId, status: { in: ['PENDING', 'CONFLICT'] } },
+          select: { id: true }
+        })
+        if (existingReview) continue
+      }
+
       if (recordId) {
         await db.excelWorkbookChange.updateMany({
           where: { sheetName: spec.sheet, recordId, status: { in: ['PENDING', 'CONFLICT'] } },
