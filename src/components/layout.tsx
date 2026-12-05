@@ -10,6 +10,7 @@ import { PageTransition } from './ui/page-transition'
 import { useLanguage } from '@/contexts/language-context'
 import { RoutePermissionGuard } from './route-permission-guard'
 import { TruckLoader } from '@/components/ui/truck-loader'
+import { FleetAICopilot } from '@/components/fleet-ai-copilot'
 
 
 interface LayoutProps {
@@ -110,6 +111,7 @@ export function Layout({ children }: LayoutProps) {
         <main className="flex-1">
           {children}
         </main>
+        <FleetAICopilot />
       </div>
     )
   }
@@ -133,6 +135,7 @@ export function Layout({ children }: LayoutProps) {
           </PageTransition>
         </main>
       </div>
+      <FleetAICopilot />
     </div>
   )
 }
