@@ -248,6 +248,56 @@ export async function PATCH(request: NextRequest) {
       if (!rows.length) return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 })
       return NextResponse.json({ item: rows[0], updatedBy: user.id })
     }
+    if (body.action === 'returnIssue') {
+      const transactionId = String(body.transactionId || '').trim()
+      if (!transactionId) return NextResponse.json({ error: 'Select an issued transaction to return' }, { status: 400 })
+      const result = await db.$transaction(async tx => {
+        const rows = await tx.$queryRawUnsafe<any[]>(`
+          SELECT "id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","unitCost","notes","sourceType","sourceId"
+          FROM "inventory_transactions" WHERE "id"=$1 FOR UPDATE`, transactionId)
+        const issue = rows[0]
+        if (!issue) throw new Error('Inventory transaction not found')
+        if (issue.type !== 'ISSUE') throw new Error('Only issued spare-part transactions can be returned')
+        if (issue.sourceType === 'OIL_CHANGE') throw new Error('Oil-change issues must be corrected from the oil-change record')
+        if (issue.sourceType && issue.sourceType !== 'SPARE_PARTS') throw new Error('This issue belongs to another workflow and cannot be returned here')
+        const prior = await tx.$queryRawUnsafe<any[]>(`
+          SELECT "id" FROM "inventory_transactions"
+          WHERE "sourceType"='ISSUE_REVERSAL' AND "sourceId"=$1 LIMIT 1`, transactionId)
+        if (prior.length) return { alreadyReturned: true, reversalId: prior[0].id }
+        await tx.$queryRawUnsafe<any[]>(`SELECT "id" FROM "inventory_items" WHERE "id"=$1 FOR UPDATE`, String(issue.itemId))
+        if (issue.jobCardId) {
+          const card = await tx.workshopJobCard.findUnique({ where: { id: String(issue.jobCardId) } })
+          if (card) {
+            const lines = Array.isArray(card.items) ? [...card.items as any[]] : []
+            const matches = lines.map((line, index) => ({ line, index })).filter(({ line }) =>
+              line?.sourceId === (issue.sourceId || issue.id) ||
+              (!issue.sourceId && line?.type === 'PART' && line?.inventoryItemId === issue.itemId && Number(line?.quantity) === Number(issue.quantity)))
+            if (matches.length > 1) throw new Error('Multiple matching Job Card part lines exist. Correct the Job Card manually before returning this issue.')
+            const matched = matches[0]?.line
+            if (matched) {
+              const lineCost = Number(matched.quantity || 0) * Number(matched.unitCost || 0)
+              const nextLines = lines.filter((_, index) => index !== matches[0].index)
+              await tx.workshopJobCard.update({ where: { id: card.id }, data: {
+                items: nextLines,
+                partsCost: Math.max(0, Number(card.partsCost || 0) - lineCost),
+                totalCost: Math.max(0, Number(card.totalCost || 0) - lineCost)
+              } })
+            }
+          }
+        }
+        const reversalId = `itx_${crypto.randomUUID()}`
+        const inserted = await tx.$queryRawUnsafe<any[]>(`
+          INSERT INTO "inventory_transactions"
+          ("id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","unitCost","notes","createdById","sourceType","sourceId")
+          VALUES ($1,$2,'CUSTOMER_RETURN',$3,$4::timestamp(3),$5,$6,$7,$8,$9,$10,$11,'ISSUE_REVERSAL',$12)
+          RETURNING "id","itemId","type","quantity","transactionDate","reference","vehicleType","vehicleId","jobCardId","unitCost","notes","sourceType","sourceId"`,
+          reversalId, issue.itemId, Number(issue.quantity), new Date().toISOString(),
+          `Return for issue ${transactionId}`, nullableText(issue.vehicleType), nullableText(issue.vehicleId),
+          nullableText(issue.jobCardId), nullableFloat(issue.unitCost), `Duplicate/incorrect issue reversed: ${transactionId}`, user.id, transactionId)
+        return { alreadyReturned: false, reversal: inserted[0] }
+      }, { timeout: 30000, maxWait: 10000 })
+      return NextResponse.json({ result })
+    }
     if (body.action !== 'updateIssue')
       return NextResponse.json({ error: 'Unsupported inventory update' }, { status: 400 })
 
