@@ -62,6 +62,7 @@ export function SparePartsInventory() {
   const [txForm,setTxForm]=useState({itemId:'',type:'PURCHASE',quantity:'',transactionDate:new Date().toISOString().slice(0,10),reference:'',vehicleType:'truck',vehicleId:'',unitCost:'',notes:''})
   const [drafts,setDrafts]=useState<Array<{id:string;savedAt:string;form:typeof txForm}>>([])
   const [draftsReady,setDraftsReady]=useState(false)
+  const [activeDraftId,setActiveDraftId]=useState('')
   const [historyVehicleFilter,setHistoryVehicleFilter]=useState('all')
   const [historyTypeFilter,setHistoryTypeFilter]=useState('all')
   const [historyStart,setHistoryStart]=useState('')
@@ -153,7 +154,7 @@ export function SparePartsInventory() {
     popup.onload=()=>{popup.focus();popup.print()}
   }
   async function createItem(e:React.FormEvent){e.preventDefault();setSaving(true);try{const r=await apiPost('/api/inventory',{action:'createItem',...itemForm,reorderLevel:Number(itemForm.reorderLevel)});const d=await r.json();if(!r.ok)throw new Error(d.error||'Unable to add item');setItemForm({name:'',partNumber:'',category:'GENERAL',unit:'pcs',oilGrade:'',reorderLevel:'0'});toast.success('Part added');await load()}catch(e){toast.error(e instanceof Error?e.message:'Unable to add part')}finally{setSaving(false)}}
-  async function saveTransaction(e:React.FormEvent){e.preventDefault();if(txForm.type==='ISSUE'&&!txForm.vehicleId){toast.error('Select a truck or trailer before issuing a part');return}setSaving(true);try{const r=await apiPost('/api/inventory',{...txForm,quantity:Number(txForm.quantity),unitCost:txForm.unitCost?Number(txForm.unitCost):null});const d=await r.json();if(!r.ok)throw new Error(d.error||'Unable to save transaction');setTxForm(v=>({...v,quantity:'',reference:'',vehicleId:'',unitCost:'',notes:''}));toast.success('Stock transaction recorded');await load()}catch(e){toast.error(e instanceof Error?e.message:'Unable to save transaction')}finally{setSaving(false)}}
+  async function saveTransaction(e:React.FormEvent){e.preventDefault();if(txForm.type==='ISSUE'&&!txForm.vehicleId){toast.error('Select a truck or trailer before issuing a part');return}setSaving(true);try{const r=await apiPost('/api/inventory',{...txForm,quantity:Number(txForm.quantity),unitCost:txForm.unitCost?Number(txForm.unitCost):null});const d=await r.json();if(!r.ok)throw new Error(d.error||'Unable to save transaction');setTxForm(v=>({...v,quantity:'',reference:'',vehicleId:'',unitCost:'',notes:''}));if(activeDraftId){setDrafts(current=>current.filter(draft=>draft.id!==activeDraftId));setActiveDraftId('')}toast.success('Stock transaction recorded');await load()}catch(e){toast.error(e instanceof Error?e.message:'Unable to save transaction')}finally{setSaving(false)}}
   function saveMovementDraft(){
     const draft={id:crypto.randomUUID(),savedAt:new Date().toISOString(),form:{...txForm}}
     setDrafts(current=>[draft,...current])
@@ -163,6 +164,7 @@ export function SparePartsInventory() {
     const draft=drafts.find(value=>value.id===draftId)
     if(!draft)return
     setTxForm({...draft.form})
+    setActiveDraftId(draft.id)
     setEntryMode('movement')
     toast.success('Draft loaded. Review it and save when ready.')
   }
@@ -294,7 +296,7 @@ export function SparePartsInventory() {
       <TableCell>{x.jobCardNumber|| (x.jobCardId?`Linked · ${x.jobCardId}`:'—')}</TableCell>
       <TableCell>{editingIssueId===x.id?<div className="min-w-56 space-y-2"><Select value={editIssue.vehicleType} onValueChange={(vehicleType:'truck'|'trailer')=>setEditIssue(v=>({...v,vehicleType,vehicleId:''}))}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="truck">Truck</SelectItem><SelectItem value="trailer">Trailer</SelectItem></SelectContent></Select><Select value={editIssue.vehicleId} onValueChange={vehicleId=>setEditIssue(v=>({...v,vehicleId}))}><SelectTrigger><SelectValue placeholder="Select vehicle"/></SelectTrigger><SelectContent>{(editIssue.vehicleType==='truck'?trucks:trailers).map(v=><SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>)}</SelectContent></Select></div>:x.vehicleId?vehicleLabel(x.vehicleType,x.vehicleId):'—'}</TableCell>
       <TableCell>{editingIssueId===x.id?<div className="min-w-36 space-y-2"><Input type="number" min="0" step="0.01" value={editIssue.unitCost} onChange={e=>setEditIssue(v=>({...v,unitCost:e.target.value}))} placeholder="Unit cost"/><Input value={editIssue.notes} onChange={e=>setEditIssue(v=>({...v,notes:e.target.value}))} placeholder="Notes"/></div>:x.notes||'—'}</TableCell>
-      <TableCell>{x.type==='ISSUE'?(editingIssueId===x.id?<div className="flex flex-col gap-1"><Button size="sm" disabled={saving} onClick={()=>void saveIssue(x.id)}>Save</Button><Button size="sm" variant="ghost" disabled={saving} onClick={()=>setEditingIssueId('')}>Cancel</Button></div>:<div className="flex flex-col gap-1"><Button size="sm" variant="outline" disabled={saving} onClick={()=>beginEditIssue(x)}>Edit all</Button><Button size="sm" variant="destructive" disabled={saving} onClick={()=>void returnIssueToStock(x)}><Trash2 className="mr-1 h-3.5 w-3.5"/>Return to stock</Button></div>):'—'}</TableCell>
+      <TableCell>{x.type==='ISSUE'?(editingIssueId===x.id?<div className="flex flex-col gap-1"><Button size="sm" disabled={saving} onClick={()=>void saveIssue(x.id)}>Save</Button><Button size="sm" variant="ghost" disabled={saving} onClick={()=>setEditingIssueId('')}>Cancel</Button></div>:<div className="flex flex-col gap-1"><Button size="sm" variant="outline" disabled={saving} onClick={()=>beginEditIssue(x)}>Edit all</Button>{x.sourceType!=='OIL_CHANGE'&&<Button size="sm" variant="destructive" disabled={saving} onClick={()=>void returnIssueToStock(x)}><Trash2 className="mr-1 h-3.5 w-3.5"/>Return to stock</Button>}</div>):'—'}</TableCell>
     </TableRow>)}{!historyTransactions.length&&<TableRow><TableCell colSpan={9} className="py-8 text-center text-muted-foreground">No transactions match these filters</TableCell></TableRow>}</TableBody></Table></div>}
     </CardContent></Card>
   </div>
