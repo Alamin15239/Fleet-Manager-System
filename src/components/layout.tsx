@@ -35,10 +35,11 @@ const publicRoutes = new Set([
   '/truck-fleet-maintenance-software',
   '/tire-inventory-management',
   '/workshop-job-card-software',
+  '/track',
 ])
 
 function isPublicRoute(pathname: string | null) {
-  return !!pathname && (publicRoutes.has(pathname) || pathname.startsWith('/share/'))
+  return !!pathname && (publicRoutes.has(pathname) || pathname.startsWith('/share/') || pathname.startsWith('/track/'))
 }
 
 function loginUrl() {

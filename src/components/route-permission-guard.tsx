@@ -30,6 +30,7 @@ const managedRoutes: RouteAccess[] = [
   { path: '/maintenance', resource: 'maintenance' },
   { path: '/mechanics', resource: 'mechanics' },
   { path: '/trailers', resource: 'trailers' },
+  { path: '/shipments', resource: 'trucks' },
   { path: '/trucks', resource: 'trucks' },
   { path: '/reports', resource: 'reports' },
   { path: '/users', resource: 'users' },

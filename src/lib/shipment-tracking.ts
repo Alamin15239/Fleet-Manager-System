@@ -1,0 +1,7 @@
+import { db } from '@/lib/db'
+export async function ensureShipmentSchema() {
+  await db.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "shipments" ("id" TEXT PRIMARY KEY, "shipmentNumber" TEXT NOT NULL UNIQUE, "customerName" TEXT NOT NULL, "origin" TEXT NOT NULL, "destination" TEXT NOT NULL, "truckId" TEXT, "trailerId" TEXT, "driverName" TEXT, "expectedDeliveryAt" TIMESTAMP(3), "currentLocation" TEXT, "status" TEXT NOT NULL DEFAULT \'ASSIGNED\', "notes" TEXT, "shareTokenHash" TEXT, "shareEnabled" BOOLEAN NOT NULL DEFAULT FALSE, "createdById" TEXT, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY ("truckId") REFERENCES "trucks"("id") ON DELETE SET NULL, FOREIGN KEY ("trailerId") REFERENCES "trailers"("id") ON DELETE SET NULL)')
+  await db.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "shipments_status_idx" ON "shipments"("status", "updatedAt" DESC)')
+  await db.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "shipment_status_history" ("id" TEXT PRIMARY KEY, "shipmentId" TEXT NOT NULL REFERENCES "shipments"("id") ON DELETE CASCADE, "fromStatus" TEXT, "toStatus" TEXT NOT NULL, "location" TEXT, "note" TEXT, "createdById" TEXT, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)')
+  await db.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "shipment_history_idx" ON "shipment_status_history"("shipmentId", "createdAt" DESC)')
+}
