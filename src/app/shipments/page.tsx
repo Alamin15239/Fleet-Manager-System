@@ -9,7 +9,7 @@ import { Card,CardContent,CardHeader,CardTitle } from '@/components/ui/card'
 import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogTrigger } from '@/components/ui/dialog'
 import { Select,SelectContent,SelectItem,SelectTrigger,SelectValue } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
-import { toast } from '@/components/ui/use-toast'
+import { toast } from 'sonner'
 import { Plus,RefreshCw,Search,Share2,PackageCheck,Clock3 } from 'lucide-react'
 type Shipment={id:string;shipmentNumber:string;customerName:string;origin:string;destination:string;truckId?:string;trailerId?:string;driverName?:string;currentLocation?:string;status:string;truckPlate?:string;trailerNumber?:string;updatedAt:string}
 type History={id:string;shipmentId:string;toStatus:string;location?:string;note?:string;createdAt:string}
